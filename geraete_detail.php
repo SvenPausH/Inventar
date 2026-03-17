@@ -160,7 +160,7 @@ require __DIR__ . '/includes/header.php';
         <div class="history-date"><?= fmtDatetime($h['datum']) ?> · Erfasst: <?= fmtDatetime($h['erstellt_am']) ?></div>
         <div class="history-text"><?= nl2br(e($h['information'])) ?></div>
     </div>
-    <form method="post" style="flex-shrink:0">
+    <form method="post" action="geraete_detail.php?id=<?= $id ?>" style="flex-shrink:0">
         <?= csrfField() ?>
         <input type="hidden" name="action" value="del_hist">
         <input type="hidden" name="hist_id" value="<?= $h['id'] ?>">
@@ -214,7 +214,7 @@ require __DIR__ . '/includes/header.php';
         <h3>Historien-Eintrag hinzufügen</h3>
         <button class="modal-close" onclick="closeModal('addHistModal')">×</button>
     </div>
-    <form method="post">
+    <form method="post" action="geraete_detail.php?id=<?= $id ?>">
         <?= csrfField() ?>
         <input type="hidden" name="action" value="add_hist">
         <div class="modal-body">

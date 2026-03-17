@@ -1,9 +1,15 @@
 <?php
 require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/includes/db.php';
-require_once __DIR__ . '/includes/functions.php';
 
-$dsn = sprintf('mysql:host=%s;charset=%s', DB_HOST, DB_CHARSET);
+// e() ist in functions.php definiert – die aber db.php lädt (DB evtl. noch nicht da).
+// Deshalb hier lokale Kurzfassung:
+if (!function_exists('e')) {
+    function e(mixed $v): string {
+        return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    }
+}
+
+$dsn = sprintf('mysql:host=%s;port=%s;charset=%s', DB_HOST, DB_PORT, DB_CHARSET);
 try {
     $pdo = new PDO($dsn, DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 } catch (PDOException $e) {
@@ -97,7 +103,7 @@ if (isset($_POST['install'])) {
 <div class="detail-item"><div class="detail-label">Benutzer</div><div class="detail-value mono"><?= e(DB_USER) ?></div></div>
 <div class="detail-item"><div class="detail-label">Charset</div><div class="detail-value mono"><?= e(DB_CHARSET) ?></div></div>
 </div>
-<form method="post">
+<form method="post" action="install.php">
 <input type="hidden" name="csrf_token" value="setup">
 <input type="hidden" name="install" value="1">
 <button type="submit" class="btn btn-accent btn-lg">Datenbank erstellen / aktualisieren</button>

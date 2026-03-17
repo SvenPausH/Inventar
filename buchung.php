@@ -51,20 +51,23 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 
     if (!$geraeteId) { flash('error','Kein Gerät ausgewählt.'); header('Location: buchung.php'); exit; }
 
-    // Aktuellen Eintrag schließen (datum_bis setzen)
-    $pdo->prepare('UPDATE geraete_raum_historie SET datum_bis=? WHERE geraete_id=? AND datum_bis IS NULL')
-        ->execute([$adminDate, $geraeteId]);
+    try {
+        // Aktuellen Eintrag schließen (datum_bis setzen)
+        $pdo->prepare('UPDATE geraete_raum_historie SET datum_bis=? WHERE geraete_id=? AND datum_bis IS NULL')
+            ->execute([$adminDate, $geraeteId]);
 
-    if ($buchType === 'einbuchen' && $zielRaumId) {
-        // Neuen Eintrag anlegen
-        $pdo->prepare('INSERT INTO geraete_raum_historie (raum_id,geraete_id,datum_von) VALUES (?,?,?)')
-            ->execute([$zielRaumId, $geraeteId, $adminDate]);
-        $raumName = $pdo->prepare('SELECT CONCAT(etage," · ",bezeichnung) FROM raeume WHERE id=?');
-        $raumName->execute([$zielRaumId]);
-        $raumName = $raumName->fetchColumn();
-        flash('success', 'Gerät nach "' . $raumName . '" eingebucht.');
-    } else {
-        flash('success', 'Gerät ins Lager ausgebucht.');
+        if ($buchType === 'einbuchen' && $zielRaumId) {
+            $pdo->prepare('INSERT INTO geraete_raum_historie (raum_id,geraete_id,datum_von) VALUES (?,?,?)')
+                ->execute([$zielRaumId, $geraeteId, $adminDate]);
+            $stR = $pdo->prepare('SELECT CONCAT(etage," · ",bezeichnung) FROM raeume WHERE id=?');
+            $stR->execute([$zielRaumId]);
+            $raumName = $stR->fetchColumn();
+            flash('success', 'Gerät nach "' . $raumName . '" eingebucht.');
+        } else {
+            flash('success', 'Gerät ins Lager ausgebucht.');
+        }
+    } catch (PDOException $e) {
+        flash('error', 'Datenbankfehler: ' . $e->getMessage());
     }
     header('Location: buchung.php'); exit;
 }
@@ -162,7 +165,7 @@ require __DIR__ . '/includes/header.php';
 
 <!-- Buchungsformular -->
 <div id="bookingFormArea" style="display:none">
-<form method="post">
+<form method="post" action="buchung.php">
 <?= csrfField() ?>
 <input type="hidden" name="geraete_id" id="selected_device_id" value="">
 
