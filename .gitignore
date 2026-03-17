@@ -1,0 +1,21 @@
+# Docker
+.env
+logs/
+
+# Joomla Installation (nicht versionieren)
+joomla_site/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporäre Dateien
+*.tmp
+*.bak
+*~
+
+config.php

@@ -1,0 +1,23 @@
+# ── Sicherheits-Header ──
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set X-XSS-Protection "1; mode=block"
+    Header set Referrer-Policy "same-origin"
+</IfModule>
+
+# ── Installationsdatei nach Setup schützen ──
+# Zeile einkommentieren nach erfolgreicher Installation:
+# <Files "install.php">
+#     Order allow,deny
+#     Deny from all
+# </Files>
+
+# ── Verzeichnis-Listing deaktivieren ──
+Options -Indexes
+
+# ── PHP-Fehler in Produktion ausschalten ──
+# php_flag display_errors off
+
+# ── URL encoding ──
+AddDefaultCharset UTF-8

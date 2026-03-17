@@ -1,0 +1,3 @@
+# Direkten Zugriff auf includes blockieren
+Order allow,deny
+Deny from all
