@@ -15,9 +15,14 @@ $user      = currentUser();
 
 // Theme aus Cookie lesen (dark/light), Default dark
 $theme = isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'light' ? 'light' : 'dark';
+
+// Schriftgröße (Prozent) aus Cookie lesen, Default 100
+$fontSteps = [80, 90, 100, 110, 120, 135, 150];
+$fontScale = (int)($_COOKIE['fontscale'] ?? 100);
+if (!in_array($fontScale, $fontSteps, true)) $fontScale = 100;
 ?>
 <!DOCTYPE html>
-<html lang="de" data-theme="<?= $theme ?>">
+<html lang="de" data-theme="<?= $theme ?>" data-fontscale="<?= $fontScale ?>" style="--font-scale:<?= sprintf('%.2F', $fontScale / 100) ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -68,6 +73,15 @@ $theme = isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'light' ? 'light' : '
         </a></li>
 
         <li class="nav-sep"></li>
+
+        <!-- Schriftgröße -->
+        <li>
+            <div class="font-size-ctrl" data-steps="<?= implode(',', $fontSteps) ?>">
+                <button type="button" class="btn-font" id="fontSmaller" title="Schrift kleiner" aria-label="Schrift kleiner">A<sup>−</sup></button>
+                <button type="button" class="btn-font btn-font-val" id="fontReset" title="Auf 100 % zurücksetzen" aria-label="Schriftgröße zurücksetzen"><?= $fontScale ?>%</button>
+                <button type="button" class="btn-font btn-font-lg" id="fontLarger" title="Schrift größer" aria-label="Schrift größer">A<sup>+</sup></button>
+            </div>
+        </li>
 
         <!-- Theme-Toggle -->
         <li>

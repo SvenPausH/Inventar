@@ -459,10 +459,20 @@ textarea.form-control { resize:vertical;min-height:90px; }
 .table th.th-menu{width:1%;text-align:right;padding-top:4px;padding-bottom:4px}
 .col-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid transparent;border-radius:var(--radius);background:transparent;color:var(--text-muted);cursor:pointer;transition:var(--transition)}
 .col-menu-btn:hover,.col-menu-btn.open{color:var(--text-primary);background:var(--bg-hover);border-color:var(--border)}
-.col-chooser-menu{position:fixed;z-index:1000;min-width:220px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);padding:8px}
+.col-chooser-menu{position:fixed;z-index:1000;display:flex;flex-direction:column;min-width:220px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);padding:8px}
 .col-chooser-menu[hidden]{display:none}
 .col-chooser-title{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--text-muted);padding:2px 6px 6px}
-.col-chooser-list{max-height:60vh;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.col-chooser-list{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
 .col-chooser-menu label.form-check{padding:4px 6px;border-radius:4px;font-size:13px;white-space:nowrap;margin:0;text-transform:none;letter-spacing:normal;font-weight:400;color:var(--text-primary)}
 .col-chooser-menu label.form-check:hover{background:var(--bg-hover)}
 .col-chooser-actions{display:flex;gap:6px;justify-content:flex-end;border-top:1px solid var(--border-subtle);margin-top:6px;padding-top:8px}
+
+/* ── Schriftgröße (skaliert den Inhaltsbereich, Navigation bleibt gleich) ── */
+.main-content{zoom:var(--font-scale,1)}
+.font-size-ctrl{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-right:4px}
+.btn-font{background:transparent;border:none;color:var(--text-secondary);cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600;line-height:1;padding:6px 8px;transition:var(--transition)}
+.btn-font sup{font-size:9px;margin-left:1px}
+.btn-font-lg{font-size:15px}
+.btn-font-val{font-size:11px;font-weight:500;min-width:42px;border-left:1px solid var(--border-subtle);border-right:1px solid var(--border-subtle);color:var(--text-muted)}
+.btn-font:hover:not(:disabled){background:var(--bg-hover);color:var(--text-primary)}
+.btn-font:disabled{opacity:.35;cursor:default}

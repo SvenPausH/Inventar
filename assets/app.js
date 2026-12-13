@@ -14,6 +14,34 @@ document.getElementById('themeToggle')?.addEventListener('click', () => {
     setTheme(getTheme() === 'dark' ? 'light' : 'dark');
 });
 
+// ── SCHRIFTGRÖSSE ────────────────────────────────────────────
+(() => {
+    const ctrl = document.querySelector('.font-size-ctrl');
+    if (!ctrl) return;
+    const steps = (ctrl.dataset.steps || '80,90,100,110,120,135,150').split(',').map(Number);
+    const root  = document.documentElement;
+    const label = document.getElementById('fontReset');
+    const set = pct => {
+        root.dataset.fontscale = pct;
+        root.style.setProperty('--font-scale', (pct / 100).toFixed(2));
+        if (label) label.textContent = pct + '%';
+        document.getElementById('fontSmaller').disabled = pct <= steps[0];
+        document.getElementById('fontLarger').disabled  = pct >= steps[steps.length - 1];
+        document.cookie = 'fontscale=' + pct + ';path=/;max-age=31536000;SameSite=Lax';
+    };
+    const cur  = () => parseInt(root.dataset.fontscale || '100', 10);
+    const move = dir => {
+        const i = steps.indexOf(cur());
+        const n = Math.min(steps.length - 1, Math.max(0, (i < 0 ? steps.indexOf(100) : i) + dir));
+        set(steps[n]);
+    };
+    document.getElementById('fontSmaller')?.addEventListener('click', () => move(-1));
+    document.getElementById('fontLarger')?.addEventListener('click',  () => move(1));
+    label?.addEventListener('click', () => set(100));
+    document.getElementById('fontSmaller').disabled = cur() <= steps[0];
+    document.getElementById('fontLarger').disabled  = cur() >= steps[steps.length - 1];
+})();
+
 // ── MOBILE NAV ───────────────────────────────────────────────
 document.getElementById('navToggle')?.addEventListener('click', () => {
     document.getElementById('navLinks')?.classList.toggle('open');
@@ -360,13 +388,25 @@ function initColumnChooser(table) {
             </label>`).join('');
     };
     const place = () => {
-        const r  = btn.getBoundingClientRect();
-        const mw = menu.offsetWidth, mh = menu.offsetHeight;
+        const r = btn.getBoundingClientRect();
+        menu.style.maxHeight = '';
+        const below = window.innerHeight - r.bottom - 12;
+        const above = r.top - 12;
+        let mh = menu.offsetHeight;
+        let top;
+        if (mh <= below || below >= above) {
+            // unterhalb des Buttons, notfalls mit Scrollbalken
+            if (mh > below) { menu.style.maxHeight = below + 'px'; mh = below; }
+            top = r.bottom + 4;
+        } else {
+            // oberhalb des Buttons
+            if (mh > above) { menu.style.maxHeight = above + 'px'; mh = above; }
+            top = r.top - mh - 4;
+        }
+        const mw = menu.offsetWidth;
         let left = r.right - mw;
-        if (left < 8) left = 8;
         if (left + mw > window.innerWidth - 8) left = window.innerWidth - mw - 8;
-        let top = r.bottom + 4;
-        if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+        if (left < 8) left = 8;
         menu.style.left = left + 'px';
         menu.style.top  = top + 'px';
     };
