@@ -32,6 +32,6 @@
     <a href="<?= BASE_URL ?>/install.php" class="footer-link">Setup</a>
 </footer>
 
-<script src="<?= BASE_URL ?>/assets/app.js"></script>
+<script src="<?= BASE_URL ?>/assets/app.js?v=<?= @filemtime(__DIR__ . '/../assets/app.js') ?>"></script>
 </body>
 </html>

@@ -8,31 +8,43 @@ requireLogin();
 $pdo = getDB();
 
 $filter = [
-    'q'   => trim($_GET['q']   ?? ''),
-    'typ' => trim($_GET['typ'] ?? ''),
+    'q'      => trim($_GET['q']      ?? ''),
+    'typ'    => trim($_GET['typ']    ?? ''),
+    'ansicht'=> trim($_GET['ansicht'] ?? ''),
 ];
+$ansichten = [
+    ''            => 'Verfügbar (im Lager, nicht defekt)',
+    'defekt'      => 'Defekt im Lager',
+    'alle'        => 'Alles im Lager (inkl. defekt)',
+    'defekt_alle' => 'Alle defekten Geräte (auch in Räumen)',
+];
+if (!isset($ansichten[$filter['ansicht']])) $filter['ansicht'] = '';
 
-$where  = ['g.defekt=0', 'g.ausgemustert_am IS NULL'];
+$where  = ['g.ausgemustert_am IS NULL'];
 $params = [];
 // Im Lager = kein aktiver Raum-Eintrag
-$where[] = 'NOT EXISTS (SELECT 1 FROM geraete_raum_historie grh WHERE grh.geraete_id=g.id AND grh.datum_bis IS NULL)';
-
-if ($filter['q']) {
-    $where[] = '(g.bezeichnung LIKE ? OR g.inventarnummer LIKE ? OR g.seriennummer LIKE ? OR g.geraetetyp LIKE ?)';
-    $q = '%' . $filter['q'] . '%';
-    array_push($params, $q, $q, $q, $q);
+$imLager = 'NOT EXISTS (SELECT 1 FROM geraete_raum_historie grh WHERE grh.geraete_id=g.id AND grh.datum_bis IS NULL)';
+switch ($filter['ansicht']) {
+    case 'defekt':      $where[] = 'g.defekt=1'; $where[] = $imLager; break;
+    case 'alle':        $where[] = $imLager; break;
+    case 'defekt_alle': $where[] = 'g.defekt=1'; break;
+    default:            $where[] = 'g.defekt=0'; $where[] = $imLager;
 }
+
+if ($filter['q'])   { $where[] = geraeteSucheWhere($filter['q'], $params); }
 if ($filter['typ']) { $where[] = 'g.geraetetyp=?'; $params[] = $filter['typ']; }
 
 $whereStr = implode(' AND ', $where);
-$st = $pdo->prepare("SELECT g.* FROM geraete g WHERE $whereStr ORDER BY g.bezeichnung");
+$st = $pdo->prepare(geraeteListSql() . " WHERE $whereStr ORDER BY g.bezeichnung");
 $st->execute($params);
 $geraete = $st->fetchAll();
 $typen   = getGeraetetypen();
 
 // Statistik
-$totalLager    = count($geraete);
-$defektImLager = $pdo->query("SELECT COUNT(*) FROM geraete g WHERE g.defekt=1 AND NOT EXISTS (SELECT 1 FROM geraete_raum_historie grh WHERE grh.geraete_id=g.id AND grh.datum_bis IS NULL)")->fetchColumn();
+$totalLager    = $pdo->query("SELECT COUNT(*) FROM geraete g WHERE g.defekt=0 AND g.ausgemustert_am IS NULL AND $imLager")->fetchColumn();
+$defektImLager = $pdo->query("SELECT COUNT(*) FROM geraete g WHERE g.defekt=1 AND g.ausgemustert_am IS NULL AND $imLager")->fetchColumn();
+
+$stLast = $pdo->prepare('SELECT grh.datum_von, grh.datum_bis, r.etage, r.bezeichnung FROM geraete_raum_historie grh LEFT JOIN raeume r ON r.id=grh.raum_id WHERE grh.geraete_id=? ORDER BY grh.datum_von DESC LIMIT 1');
 
 $pageTitle = 'Lager';
 require __DIR__ . '/includes/header.php';
@@ -55,19 +67,19 @@ require __DIR__ . '/includes/header.php';
     <div class="stat-card amber">
         <div class="stat-label">Im Lager</div>
         <div class="stat-value"><?= $totalLager ?></div>
-        <div class="stat-sub">verfügbare Geräte</div>
+        <div class="stat-sub"><a href="lager.php">verfügbare Geräte</a></div>
     </div>
     <div class="stat-card red">
         <div class="stat-label">Defekt im Lager</div>
         <div class="stat-value"><?= $defektImLager ?></div>
-        <div class="stat-sub">nicht buchbar</div>
+        <div class="stat-sub"><a href="lager.php?ansicht=defekt">nicht buchbar</a></div>
     </div>
 </div>
 
 <form method="get" class="filter-bar">
     <div class="form-group filter-search">
         <label>Suche</label>
-        <input type="text" id="globalSearch" name="q" class="form-control" value="<?= e($filter['q']) ?>" placeholder="Bezeichnung, Inv.-Nr., Seriennr.…">
+        <input type="text" id="globalSearch" name="q" class="form-control" value="<?= e($filter['q']) ?>" placeholder="Bezeichnung, Inv.-Nr., Seriennr., Verkäufer, ASN, Beleg-Nr.…">
     </div>
     <div class="form-group">
         <label>Gerätetyp</label>
@@ -75,6 +87,14 @@ require __DIR__ . '/includes/header.php';
             <option value="">Alle</option>
             <?php foreach ($typen as $t): ?>
             <option value="<?= e($t) ?>" <?= $filter['typ']===$t?'selected':'' ?>><?= e($t) ?></option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <div class="form-group">
+        <label>Anzeige</label>
+        <select name="ansicht" class="form-control" onchange="this.form.submit()">
+            <?php foreach ($ansichten as $k => $lbl): ?>
+            <option value="<?= e($k) ?>" <?= $filter['ansicht']===$k?'selected':'' ?>><?= e($lbl) ?></option>
             <?php endforeach; ?>
         </select>
     </div>
@@ -92,56 +112,49 @@ require __DIR__ . '/includes/header.php';
 
 <div class="card">
 <div class="card-header">
-    <h2>Geräte im Lager <span class="badge badge-amber"><?= count($geraete) ?></span></h2>
+    <h2><?= e($ansichten[$filter['ansicht']]) ?> <span class="badge badge-amber"><?= count($geraete) ?></span></h2>
 </div>
 <div class="table-wrap">
-<table class="table" id="lagerTable">
+<table class="table" id="lagerTable" data-table-key="lager" data-sortable data-columns>
 <thead>
 <tr>
-    <th>Inv.-Nr.</th>
-    <th>Bezeichnung</th>
-    <th>Typ</th>
-    <th>Seriennr.</th>
-    <th>Kaufdatum</th>
-    <th>Garantie</th>
-    <th>Zuletzt gebucht</th>
-    <th></th>
+<?= geraeteSpaltenKopf(['inv', 'bez', 'typ', 'sn', 'kauf', 'garantie', 'status']) ?>
+    <th data-col="zuletzt" data-type="date">Zuletzt gebucht</th>
+    <th data-nosort data-columns-menu class="th-menu"></th>
 </tr>
 </thead>
 <tbody>
+<?php $spalten = array_keys(geraeteSpalten()); ?>
 <?php if (empty($geraete)): ?>
-<tr><td colspan="8">
+<tr><td colspan="<?= count($spalten) + 2 ?>">
     <div class="empty-state">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 9h18"/></svg>
-        <p>Keine Geräte im Lager</p>
+        <p>Keine Geräte gefunden</p>
     </div>
 </td></tr>
 <?php else: foreach ($geraete as $g):
     // Letzten Raum-Eintrag finden
-    $lastRoom = $pdo->prepare('SELECT grh.datum_bis, r.etage, r.bezeichnung FROM geraete_raum_historie grh LEFT JOIN raeume r ON r.id=grh.raum_id WHERE grh.geraete_id=? ORDER BY grh.datum_von DESC LIMIT 1');
-    $lastRoom->execute([$g['id']]);
-    $lastRoom = $lastRoom->fetch();
-    $garSt = garantieStatus($g);
+    $stLast->execute([$g['id']]);
+    $lastRoom = $stLast->fetch();
+    $lastSort = $lastRoom ? ($lastRoom['datum_bis'] ?? $lastRoom['datum_von']) : '';
 ?>
-<tr>
-    <td><a href="geraete_detail.php?id=<?= $g['id'] ?>" class="mono"><?= e($g['inventarnummer']) ?></a></td>
-    <td><a href="geraete_detail.php?id=<?= $g['id'] ?>"><?= e($g['bezeichnung']) ?></a></td>
-    <td><span class="text-muted small"><?= e($g['geraetetyp']??'–') ?></span></td>
-    <td class="mono small"><?= e($g['seriennummer']??'–') ?></td>
-    <td class="small"><?= fmtDate($g['kaufdatum']) ?></td>
-    <td>
-        <?php if ($g['garantiezeit_monate'] && $g['kaufdatum']): ?>
-            <span class="badge <?= $garSt==='abgelaufen'?'badge-gray':'badge-green' ?>"><?= e($garSt) ?></span>
-        <?php else: ?><span class="text-muted small">–</span><?php endif; ?>
-    </td>
-    <td class="small text-muted">
-        <?php if ($lastRoom): ?>
+<tr class="<?= $g['defekt'] ? 'row-defect' : '' ?>">
+    <?php foreach ($spalten as $col) echo geraetZelle($col, $g); ?>
+    <td class="small text-muted" data-sort="<?= e($lastSort) ?>">
+        <?php if ($lastRoom && $lastRoom['datum_bis']): ?>
             <?= fmtDatetime($lastRoom['datum_bis']) ?>
             <br><span class="text-muted" style="font-size:10px">aus: <?= e($lastRoom['etage']?$lastRoom['etage'].' · ':'') ?><?= e($lastRoom['bezeichnung']??'–') ?></span>
+        <?php elseif ($lastRoom): ?>
+            seit <?= fmtDatetime($lastRoom['datum_von']) ?>
+            <br><span class="text-muted" style="font-size:10px">in: <?= e($lastRoom['etage']?$lastRoom['etage'].' · ':'') ?><?= e($lastRoom['bezeichnung']??'–') ?></span>
         <?php else: ?>–<?php endif; ?>
     </td>
     <td>
-        <a href="buchung.php?geraete_id=<?= $g['id'] ?>" class="btn btn-primary btn-sm">📍 Einbuchen</a>
+        <?php if ($g['defekt']): ?>
+            <a href="geraete.php?action=edit&id=<?= (int)$g['id'] ?>" class="btn btn-secondary btn-sm">Bearbeiten</a>
+        <?php elseif (empty($g['raum_id'])): ?>
+            <a href="buchung.php?geraete_id=<?= (int)$g['id'] ?>" class="btn btn-primary btn-sm">📍 Einbuchen</a>
+        <?php endif; ?>
     </td>
 </tr>
 <?php endforeach; endif; ?>

@@ -24,7 +24,7 @@ $theme = isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'light' ? 'light' : '
     <title><?= e($pageTitle ?? APP_NAME) ?> – <?= APP_NAME ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= BASE_URL ?>/assets/style.css">
+    <link rel="stylesheet" href="<?= BASE_URL ?>/assets/style.css?v=<?= @filemtime(__DIR__ . '/../assets/style.css') ?>">
 </head>
 <body class="<?= $adminMode ? 'admin-active' : '' ?>">
 

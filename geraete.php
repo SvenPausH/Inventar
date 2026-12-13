@@ -113,19 +113,16 @@ $filter = [
 ];
 $where  = ['1=1'];
 $params = [];
-if ($filter['q']) {
-    $where[] = '(bezeichnung LIKE ? OR inventarnummer LIKE ? OR seriennummer LIKE ? OR geraetetyp LIKE ? OR verkaeufer LIKE ?)';
-    $q = '%' . $filter['q'] . '%';
-    array_push($params, $q, $q, $q, $q, $q);
-}
-if ($filter['typ'])  { $where[] = 'geraetetyp = ?'; $params[] = $filter['typ']; }
+if ($filter['q'])    { $where[] = geraeteSucheWhere($filter['q'], $params); }
+if ($filter['typ'])  { $where[] = 'g.geraetetyp = ?'; $params[] = $filter['typ']; }
 switch ($filter['stat']) {
-    case 'aktiv':        $where[] = 'defekt = 0 AND ausgemustert_am IS NULL'; break;
-    case 'defekt':       $where[] = 'defekt = 1'; break;
-    case 'ausgemustert': $where[] = 'ausgemustert_am IS NOT NULL'; break;
+    case 'aktiv':        $where[] = 'g.defekt = 0 AND g.ausgemustert_am IS NULL'; break;
+    case 'defekt':       $where[] = 'g.defekt = 1'; break;
+    case 'ausgemustert': $where[] = 'g.ausgemustert_am IS NOT NULL'; break;
+    case 'lager':        $where[] = 'r.id IS NULL'; break;
 }
 $whereStr = implode(' AND ', $where);
-$stList   = $pdo->prepare("SELECT * FROM geraete WHERE $whereStr ORDER BY bezeichnung");
+$stList   = $pdo->prepare(geraeteListSql() . " WHERE $whereStr ORDER BY g.bezeichnung");
 $stList->execute($params);
 $geraete  = $stList->fetchAll();
 $typen    = getGeraetetypen();
@@ -313,7 +310,7 @@ function fv(string $key, array $editData, array $errors): string {
         <label>Suche</label>
         <input type="text" id="globalSearch" name="q" class="form-control"
                value="<?= e($filter['q']) ?>"
-               placeholder="Bezeichnung, Inv.-Nr., Seriennummer…">
+               placeholder="Bezeichnung, Inv.-Nr., Seriennr., Verkäufer, ASN, Beleg-Nr.…">
     </div>
     <div class="form-group">
         <label>Typ</label>
@@ -331,6 +328,7 @@ function fv(string $key, array $editData, array $errors): string {
             <option value="aktiv"        <?= $filter['stat'] === 'aktiv'        ? 'selected' : '' ?>>Aktiv</option>
             <option value="defekt"       <?= $filter['stat'] === 'defekt'       ? 'selected' : '' ?>>Defekt</option>
             <option value="ausgemustert" <?= $filter['stat'] === 'ausgemustert' ? 'selected' : '' ?>>Ausgemustert</option>
+            <option value="lager"        <?= $filter['stat'] === 'lager'        ? 'selected' : '' ?>>Im Lager</option>
         </select>
     </div>
     <div class="form-group" style="min-width:auto">
@@ -350,63 +348,25 @@ function fv(string $key, array $editData, array $errors): string {
     <h2>Alle Geräte <span class="badge badge-blue"><?= count($geraete) ?></span></h2>
 </div>
 <div class="table-wrap">
-<table class="table" id="mainTable">
+<table class="table" id="mainTable" data-table-key="geraete" data-sortable data-columns>
 <thead>
 <tr>
-    <th>Inv.-Nr.</th>
-    <th>Bezeichnung</th>
-    <th>Typ</th>
-    <th>Seriennr.</th>
-    <th>Kaufdatum</th>
-    <th>Garantie</th>
-    <th>Standort</th>
-    <th>Status</th>
-    <th></th>
+<?= geraeteSpaltenKopf(['inv', 'bez', 'typ', 'sn', 'kauf', 'garantie', 'standort', 'status']) ?>
+    <th data-nosort data-columns-menu class="th-menu"></th>
 </tr>
 </thead>
 <tbody>
+<?php $spalten = array_keys(geraeteSpalten()); ?>
 <?php if (empty($geraete)): ?>
-<tr><td colspan="9">
+<tr><td colspan="<?= count($spalten) + 1 ?>">
     <div class="empty-state">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
         <p>Keine Geräte gefunden. <a href="geraete.php?action=add">Erstes Gerät anlegen →</a></p>
     </div>
 </td></tr>
-<?php else: foreach ($geraete as $g):
-    $room  = getCurrentRoom((int)$g['id']);
-    $garSt = garantieStatus($g);
-?>
-<tr class="<?= $g['defekt'] ? 'row-defect' : '' ?> <?= $g['ausgemustert_am'] ? 'row-retired' : '' ?>">
-    <td><a href="geraete_detail.php?id=<?= (int)$g['id'] ?>" class="mono"><?= e($g['inventarnummer']) ?></a></td>
-    <td><a href="geraete_detail.php?id=<?= (int)$g['id'] ?>"><?= e($g['bezeichnung']) ?></a></td>
-    <td><span class="text-muted small"><?= e($g['geraetetyp'] ?? '–') ?></span></td>
-    <td class="mono small"><?= e($g['seriennummer'] ?? '–') ?></td>
-    <td class="small"><?= fmtDate($g['kaufdatum'] ?? '') ?></td>
-    <td>
-        <?php if ($garSt === 'abgelaufen'): ?>
-            <span class="badge badge-gray">abgelaufen</span>
-        <?php elseif ($garSt !== 'unbekannt'): ?>
-            <span class="badge badge-green"><?= e($garSt) ?></span>
-        <?php else: ?>
-            <span class="text-muted small">–</span>
-        <?php endif; ?>
-    </td>
-    <td>
-        <?php if ($room): ?>
-            <span class="badge badge-blue"><?= e($room['etage']) ?> · <?= e($room['raum_name']) ?></span>
-        <?php else: ?>
-            <span class="badge badge-gray">📦 Lager</span>
-        <?php endif; ?>
-    </td>
-    <td>
-        <?php if ($g['defekt']): ?>
-            <span class="badge badge-red">⚠ Defekt</span>
-        <?php elseif ($g['ausgemustert_am']): ?>
-            <span class="badge badge-gray">Ausgemustert</span>
-        <?php else: ?>
-            <span class="badge badge-green">Aktiv</span>
-        <?php endif; ?>
-    </td>
+<?php else: foreach ($geraete as $g): ?>
+<tr class="<?= $g['defekt'] ? 'row-defect' : '' ?> <?= $g['ausgemustert_am'] ? 'row-retired' : '' ?> <?= empty($g['raum_id']) ? 'row-lager' : '' ?>">
+    <?php foreach ($spalten as $col) echo geraetZelle($col, $g); ?>
     <td>
         <div class="d-flex gap-1">
             <a href="geraete.php?action=edit&id=<?= (int)$g['id'] ?>"

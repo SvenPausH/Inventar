@@ -133,9 +133,16 @@ function initLiveFilter(cfg) {
                     if (val === 'defekt'       && !isDefekt)  { row.style.display = 'none'; return; }
                     if (val === 'ausgemustert' && !isRetired) { row.style.display = 'none'; return; }
                     if (val === 'aktiv'        && (isDefekt || isRetired)) { row.style.display = 'none'; return; }
+                    if (val === 'lager'        && !row.classList.contains('row-lager')) { row.style.display = 'none'; return; }
                 } else {
                     // Text-Vergleich in der angegebenen Spalte
                     const cell = row.cells[f.col];
+                    if (f.type === 'exact') {
+                        if (!cell || cell.textContent.trim().toLowerCase() !== val.toLowerCase()) {
+                            row.style.display = 'none'; return;
+                        }
+                        continue;
+                    }
                     if (cell && !cell.textContent.toLowerCase().includes(val.toLowerCase())) {
                         row.style.display = 'none'; return;
                     }
@@ -245,8 +252,160 @@ function escAttr(s) {
     return String(s).replace(/'/g,"\\'");
 }
 
+// ── TABELLEN: Sortierung per Klick auf Spaltenkopf ──
+function lsGet(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
+function lsSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+
+function tableKey(table) { return table.dataset.tableKey || table.id || location.pathname; }
+
+function sortTable(table, idx, dir) {
+    const ths   = Array.from(table.tHead.rows[0].cells);
+    const th    = ths[idx];
+    const type  = th.dataset.type || 'text';
+    const tbody = table.tBodies[0];
+    const rows  = Array.from(tbody.rows).filter(r => !r.querySelector('td[colspan]'));
+    const coll  = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+    const val   = r => {
+        const c = r.cells[idx];
+        if (!c) return '';
+        const v = c.dataset.sort !== undefined ? c.dataset.sort : c.textContent.trim();
+        return v === '–' ? '' : v;
+    };
+    rows.sort((a, b) => {
+        const va = val(a), vb = val(b);
+        // leere Werte immer ans Ende
+        if (va === '' && vb === '') return 0;
+        if (va === '') return 1;
+        if (vb === '') return -1;
+        const r = type === 'num' ? (parseFloat(va) - parseFloat(vb)) : coll.compare(va, vb);
+        return dir === 'asc' ? r : -r;
+    });
+    rows.forEach(r => tbody.appendChild(r));
+    ths.forEach(h => h.classList.remove('sort-asc', 'sort-desc'));
+    th.classList.add('sort-' + dir);
+    table.dataset.sortIdx = idx;
+    table.dataset.sortDir = dir;
+}
+
+function initSortableTable(table) {
+    if (!table.tHead) return;
+    const key = 'inv_sort_' + tableKey(table);
+    const ths = Array.from(table.tHead.rows[0].cells);
+    ths.forEach((th, idx) => {
+        if (th.hasAttribute('data-nosort')) return;
+        th.classList.add('sortable');
+        th.title = 'Klicken zum Sortieren';
+        th.addEventListener('click', () => {
+            const dir = (table.dataset.sortIdx == idx && table.dataset.sortDir === 'asc') ? 'desc' : 'asc';
+            sortTable(table, idx, dir);
+            lsSet(key, { col: th.dataset.col || String(idx), dir });
+        });
+    });
+    // gespeicherte Sortierung wiederherstellen
+    const saved = lsGet(key);
+    if (saved && saved.col) {
+        const idx = ths.findIndex((th, i) => (th.dataset.col || String(i)) === saved.col);
+        if (idx >= 0 && !ths[idx].hasAttribute('data-nosort')) sortTable(table, idx, saved.dir === 'desc' ? 'desc' : 'asc');
+    }
+}
+
+// ── TABELLEN: Spalten ein-/ausblenden (Hamburger im Tabellenkopf, wie in Winbox) ──
+function initColumnChooser(table) {
+    if (!table.id || !table.tHead) return;
+    const key   = 'inv_cols_' + tableKey(table);
+    const ths   = Array.from(table.tHead.rows[0].cells);
+    const cols  = ths.map((th, i) => ({ th, i, col: th.dataset.col })).filter(c => c.col);
+    const deflt = cols.filter(c => c.th.hasAttribute('data-hidden')).map(c => c.col);
+    let hidden  = lsGet(key);
+    if (!Array.isArray(hidden)) hidden = deflt.slice();
+
+    const style = document.createElement('style');
+    document.head.appendChild(style);
+    const apply = () => {
+        style.textContent = cols.filter(c => hidden.includes(c.col)).map(c =>
+            `#${table.id} > thead > tr > th:nth-child(${c.i + 1}),` +
+            `#${table.id} > tbody > tr > td:nth-child(${c.i + 1}):not([colspan]){display:none}`
+        ).join('\n');
+    };
+    apply();
+
+    const host = table.querySelector('th[data-columns-menu]');
+    if (!host) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'col-menu-btn';
+    btn.title = 'Spalten ein-/ausblenden';
+    btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>';
+    host.appendChild(btn);
+
+    // Menü hängt am <body>, damit es nicht von .card (overflow:hidden) abgeschnitten wird
+    const menu = document.createElement('div');
+    menu.className = 'col-chooser-menu';
+    menu.hidden = true;
+    menu.innerHTML = `
+        <div class="col-chooser-title">Spalten</div>
+        <div class="col-chooser-list"></div>
+        <div class="col-chooser-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-act="all">Alle</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-act="reset">Standard</button>
+        </div>`;
+    document.body.appendChild(menu);
+    const list = menu.querySelector('.col-chooser-list');
+
+    const render = () => {
+        list.innerHTML = cols.map(c => `
+            <label class="form-check">
+                <input type="checkbox" value="${escHtml(c.col)}" ${hidden.includes(c.col) ? '' : 'checked'}>
+                <span>${escHtml(c.th.textContent.trim())}</span>
+            </label>`).join('');
+    };
+    const place = () => {
+        const r  = btn.getBoundingClientRect();
+        const mw = menu.offsetWidth, mh = menu.offsetHeight;
+        let left = r.right - mw;
+        if (left < 8) left = 8;
+        if (left + mw > window.innerWidth - 8) left = window.innerWidth - mw - 8;
+        let top = r.bottom + 4;
+        if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+        menu.style.left = left + 'px';
+        menu.style.top  = top + 'px';
+    };
+    const close = () => { menu.hidden = true; btn.classList.remove('open'); };
+    render();
+
+    list.addEventListener('change', e => {
+        const cb = e.target;
+        if (cb.type !== 'checkbox') return;
+        hidden = hidden.filter(h => h !== cb.value);
+        if (!cb.checked) hidden.push(cb.value);
+        lsSet(key, hidden); apply();
+    });
+    menu.querySelector('[data-act="all"]').addEventListener('click', () => {
+        hidden = []; lsSet(key, hidden); apply(); render();
+    });
+    menu.querySelector('[data-act="reset"]').addEventListener('click', () => {
+        hidden = deflt.slice();
+        try { localStorage.removeItem(key); } catch (e) {}
+        apply(); render();
+    });
+    btn.addEventListener('click', e => {
+        e.stopPropagation();          // kein Sortieren beim Klick aufs Menü
+        if (menu.hidden) { menu.hidden = false; btn.classList.add('open'); place(); }
+        else close();
+    });
+    menu.addEventListener('click', e => e.stopPropagation());
+    document.addEventListener('click', close);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', () => { if (!menu.hidden) place(); }, true);
+}
+
 // ── INIT ──────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
+    // Spaltenauswahl + Sortierung (Geräte, Lager, Räume)
+    document.querySelectorAll('table[data-columns]').forEach(initColumnChooser);
+    document.querySelectorAll('table[data-sortable]').forEach(initSortableTable);
+
     // Geräte-Liste: Live-Filter für Suche + Typ + Status
     initLiveFilter({
         searchId: 'globalSearch',
@@ -263,6 +422,15 @@ document.addEventListener('DOMContentLoaded', () => {
         tableId:  'lagerTable',
         selects: [
             { id: 'filterTyp', col: 2, type: 'text' }
+        ]
+    });
+
+    // Räume-Liste
+    initLiveFilter({
+        searchId: 'globalSearch',
+        tableId:  'raeumeTable',
+        selects: [
+            { id: 'filterEtage', col: 1, type: 'exact' }
         ]
     });
 
