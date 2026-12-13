@@ -55,5 +55,23 @@ CREATE TABLE IF NOT EXISTS `geraete_raum_historie` (
     FOREIGN KEY (`geraete_id`) REFERENCES `geraete`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+
+CREATE TABLE IF NOT EXISTS `users` (
+    `id`            INT AUTO_INCREMENT PRIMARY KEY,
+    `username`      VARCHAR(80)  NOT NULL UNIQUE,
+    `password_hash` VARCHAR(255) NOT NULL,
+    `display_name`  VARCHAR(150) DEFAULT NULL,
+    `email`         VARCHAR(255) DEFAULT NULL,
+    `role`          ENUM('admin','user') NOT NULL DEFAULT 'user',
+    `active`        TINYINT(1)   NOT NULL DEFAULT 1,
+    `last_login`    DATETIME     DEFAULT NULL,
+    `created_at`    TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Standard-Admin (Passwort: admin) – bitte nach erster Anmeldung ändern!
+-- INSERT INTO `users` (username, password_hash, display_name, role) VALUES
+--   ('admin', '$2y$12$...', 'Administrator', 'admin');
+-- Hinweis: wird automatisch von der Anwendung beim ersten Start angelegt.
+
 -- ── Beispieldaten (optional, auskommentieren zum Aktivieren) ──
 -- INSERT INTO raeume (etage, bezeichnung) VALUES ('EG','Wohnzimmer'),('EG','Küche'),('EG','Flur'),('OG1','Schlafzimmer'),('OG1','Badezimmer'),('Keller','Hauswirtschaftsraum');

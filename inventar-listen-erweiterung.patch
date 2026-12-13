@@ -1,0 +1,795 @@
+From ff71547759d47b8641bffe0b5ae82e0f56d00632 Mon Sep 17 00:00:00 2001
+From: Claude <claude@example.com>
+Date: Sun, 13 Dec 2026 17:58:42 +0100
+Subject: [PATCH] =?UTF-8?q?Ger=C3=A4te/Lager/R=C3=A4ume:=20Spaltensortieru?=
+ =?UTF-8?q?ng,=20Spaltenauswahl,=20erweiterte=20Suche,=20Lager-Ansichtsfil?=
+ =?UTF-8?q?ter?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ assets/app.js          | 132 +++++++++++++++++++++++++++++++++++++
+ assets/style.css       |  17 +++++
+ geraete.php            |  76 ++++++----------------
+ includes/functions.php | 143 +++++++++++++++++++++++++++++++++++++++++
+ lager.php              | 107 +++++++++++++++++-------------
+ raeume.php             |  87 ++++++++++++++++++++-----
+ 6 files changed, 445 insertions(+), 117 deletions(-)
+
+diff --git a/assets/app.js b/assets/app.js
+index 95cdf9c..fa706df 100644
+--- a/assets/app.js
++++ b/assets/app.js
+@@ -146,7 +146,139 @@ function bindEtageRaumFilter(etageId, raumId) {
+     });
+ }
+ 
++// ── TABELLEN: Sortierung per Klick auf Spaltenkopf ──
++function lsGet(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
++function lsSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
++
++function tableKey(table) { return table.dataset.tableKey || table.id || location.pathname; }
++
++function sortTable(table, idx, dir) {
++    const ths   = Array.from(table.tHead.rows[0].cells);
++    const th    = ths[idx];
++    const type  = th.dataset.type || 'text';
++    const tbody = table.tBodies[0];
++    const rows  = Array.from(tbody.rows).filter(r => !r.querySelector('td[colspan]'));
++    const coll  = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
++    const val   = r => {
++        const c = r.cells[idx];
++        if (!c) return '';
++        const v = c.dataset.sort !== undefined ? c.dataset.sort : c.textContent.trim();
++        return v === '–' ? '' : v;
++    };
++    rows.sort((a, b) => {
++        const va = val(a), vb = val(b);
++        // leere Werte immer ans Ende
++        if (va === '' && vb === '') return 0;
++        if (va === '') return 1;
++        if (vb === '') return -1;
++        const r = type === 'num' ? (parseFloat(va) - parseFloat(vb)) : coll.compare(va, vb);
++        return dir === 'asc' ? r : -r;
++    });
++    rows.forEach(r => tbody.appendChild(r));
++    ths.forEach(h => h.classList.remove('sort-asc', 'sort-desc'));
++    th.classList.add('sort-' + dir);
++    table.dataset.sortIdx = idx;
++    table.dataset.sortDir = dir;
++}
++
++function initSortableTable(table) {
++    if (!table.tHead) return;
++    const key = 'inv_sort_' + tableKey(table);
++    const ths = Array.from(table.tHead.rows[0].cells);
++    ths.forEach((th, idx) => {
++        if (th.hasAttribute('data-nosort')) return;
++        th.classList.add('sortable');
++        th.title = 'Klicken zum Sortieren';
++        th.addEventListener('click', () => {
++            const dir = (table.dataset.sortIdx == idx && table.dataset.sortDir === 'asc') ? 'desc' : 'asc';
++            sortTable(table, idx, dir);
++            lsSet(key, { col: th.dataset.col || String(idx), dir });
++        });
++    });
++    // gespeicherte Sortierung wiederherstellen
++    const saved = lsGet(key);
++    if (saved && saved.col) {
++        const idx = ths.findIndex((th, i) => (th.dataset.col || String(i)) === saved.col);
++        if (idx >= 0 && !ths[idx].hasAttribute('data-nosort')) sortTable(table, idx, saved.dir === 'desc' ? 'desc' : 'asc');
++    }
++}
++
++// ── TABELLEN: Spalten ein-/ausblenden (Spaltenauswahl wie in Winbox) ──
++function initColumnChooser(table) {
++    if (!table.id || !table.tHead) return;
++    const key   = 'inv_cols_' + tableKey(table);
++    const ths   = Array.from(table.tHead.rows[0].cells);
++    const cols  = ths.map((th, i) => ({ th, i, col: th.dataset.col })).filter(c => c.col);
++    const deflt = cols.filter(c => c.th.hasAttribute('data-hidden')).map(c => c.col);
++    let hidden  = lsGet(key);
++    if (!Array.isArray(hidden)) hidden = deflt.slice();
++
++    const style = document.createElement('style');
++    document.head.appendChild(style);
++    const apply = () => {
++        style.textContent = cols.filter(c => hidden.includes(c.col)).map(c =>
++            `#${table.id} > thead > tr > th:nth-child(${c.i + 1}),` +
++            `#${table.id} > tbody > tr > td:nth-child(${c.i + 1}):not([colspan]){display:none}`
++        ).join('\n');
++    };
++    apply();
++
++    const host = document.querySelector(`[data-columns-for="${table.id}"]`);
++    if (!host) return;
++    const wrap = document.createElement('div');
++    wrap.className = 'col-chooser';
++    wrap.innerHTML = `
++        <button type="button" class="btn btn-secondary col-chooser-btn" title="Spalten ein-/ausblenden">
++            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></svg>
++            Spalten
++        </button>
++        <div class="col-chooser-menu" hidden>
++            <div class="col-chooser-list"></div>
++            <div class="col-chooser-actions">
++                <button type="button" class="btn btn-secondary btn-sm" data-act="all">Alle</button>
++                <button type="button" class="btn btn-secondary btn-sm" data-act="reset">Standard</button>
++            </div>
++        </div>`;
++    host.appendChild(wrap);
++    const menu = wrap.querySelector('.col-chooser-menu');
++    const list = wrap.querySelector('.col-chooser-list');
++
++    const render = () => {
++        list.innerHTML = cols.map(c => `
++            <label class="form-check">
++                <input type="checkbox" value="${escHtml(c.col)}" ${hidden.includes(c.col) ? '' : 'checked'}>
++                <span>${escHtml(c.th.textContent.trim())}</span>
++            </label>`).join('');
++    };
++    render();
++
++    list.addEventListener('change', e => {
++        const cb = e.target;
++        if (cb.type !== 'checkbox') return;
++        hidden = hidden.filter(h => h !== cb.value);
++        if (!cb.checked) hidden.push(cb.value);
++        lsSet(key, hidden); apply();
++    });
++    wrap.querySelector('[data-act="all"]').addEventListener('click', () => {
++        hidden = []; lsSet(key, hidden); apply(); render();
++    });
++    wrap.querySelector('[data-act="reset"]').addEventListener('click', () => {
++        hidden = deflt.slice();
++        try { localStorage.removeItem(key); } catch (e) {}
++        apply(); render();
++    });
++    wrap.querySelector('.col-chooser-btn').addEventListener('click', e => {
++        e.stopPropagation();
++        menu.hidden = !menu.hidden;
++    });
++    menu.addEventListener('click', e => e.stopPropagation());
++    document.addEventListener('click', () => { menu.hidden = true; });
++    document.addEventListener('keydown', e => { if (e.key === 'Escape') menu.hidden = true; });
++}
++
+ document.addEventListener('DOMContentLoaded', () => {
++    document.querySelectorAll('table[data-columns]').forEach(initColumnChooser);
++    document.querySelectorAll('table[data-sortable]').forEach(initSortableTable);
+     initTableFilter('globalSearch', 'mainTable');
+     bindEtageRaumFilter('filter_etage', 'filter_raum');
+     bindEtageRaumFilter('booking_etage', 'booking_raum');
+diff --git a/assets/style.css b/assets/style.css
+index 8c4a588..7115c8e 100644
+--- a/assets/style.css
++++ b/assets/style.css
+@@ -242,3 +242,20 @@ textarea.form-control{resize:vertical;min-height:90px}
+ ::-webkit-scrollbar-track{background:var(--bg-root)}
+ ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+ ::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
++
++/* ── Sortierbare Tabellen ── */
++.table th.sortable{cursor:pointer;user-select:none}
++.table th.sortable:hover{color:var(--text-primary)}
++.table th.sortable::after{content:'↕';margin-left:5px;opacity:.3;font-size:10px}
++.table th.sort-asc::after{content:'▲';opacity:1;color:var(--accent)}
++.table th.sort-desc::after{content:'▼';opacity:1;color:var(--accent)}
++.table th.sort-asc,.table th.sort-desc{color:var(--text-primary)}
++
++/* ── Spaltenauswahl ── */
++.col-chooser{position:relative;display:inline-block}
++.col-chooser-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:200;min-width:210px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);padding:8px}
++.col-chooser-menu[hidden]{display:none}
++.col-chooser-list{max-height:60vh;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
++.col-chooser-list .form-check{padding:4px 6px;border-radius:4px;font-size:13px;white-space:nowrap;margin:0;text-transform:none;letter-spacing:normal;font-weight:400;color:var(--text-primary)}
++.col-chooser-list .form-check:hover{background:var(--bg-surface)}
++.col-chooser-actions{display:flex;gap:6px;justify-content:flex-end;border-top:1px solid var(--border-subtle);margin-top:6px;padding-top:8px}
+diff --git a/geraete.php b/geraete.php
+index ec19592..34ee156 100644
+--- a/geraete.php
++++ b/geraete.php
+@@ -111,19 +111,16 @@ $filter = [
+ ];
+ $where  = ['1=1'];
+ $params = [];
+-if ($filter['q']) {
+-    $where[] = '(bezeichnung LIKE ? OR inventarnummer LIKE ? OR seriennummer LIKE ? OR geraetetyp LIKE ? OR verkaeufer LIKE ?)';
+-    $q = '%' . $filter['q'] . '%';
+-    array_push($params, $q, $q, $q, $q, $q);
+-}
+-if ($filter['typ'])  { $where[] = 'geraetetyp = ?'; $params[] = $filter['typ']; }
++if ($filter['q'])    { $where[] = geraeteSucheWhere($filter['q'], $params); }
++if ($filter['typ'])  { $where[] = 'g.geraetetyp = ?'; $params[] = $filter['typ']; }
+ switch ($filter['stat']) {
+-    case 'aktiv':        $where[] = 'defekt = 0 AND ausgemustert_am IS NULL'; break;
+-    case 'defekt':       $where[] = 'defekt = 1'; break;
+-    case 'ausgemustert': $where[] = 'ausgemustert_am IS NOT NULL'; break;
++    case 'aktiv':        $where[] = 'g.defekt = 0 AND g.ausgemustert_am IS NULL'; break;
++    case 'defekt':       $where[] = 'g.defekt = 1'; break;
++    case 'ausgemustert': $where[] = 'g.ausgemustert_am IS NOT NULL'; break;
++    case 'lager':        $where[] = 'r.id IS NULL'; break;
+ }
+ $whereStr = implode(' AND ', $where);
+-$stList   = $pdo->prepare("SELECT * FROM geraete WHERE $whereStr ORDER BY bezeichnung");
++$stList   = $pdo->prepare(geraeteListSql() . " WHERE $whereStr ORDER BY g.bezeichnung");
+ $stList->execute($params);
+ $geraete  = $stList->fetchAll();
+ $typen    = getGeraetetypen();
+@@ -311,7 +308,7 @@ function fv(string $key, array $editData, array $errors): string {
+         <label>Suche</label>
+         <input type="text" id="globalSearch" name="q" class="form-control"
+                value="<?= e($filter['q']) ?>"
+-               placeholder="Bezeichnung, Inv.-Nr., Seriennummer…">
++               placeholder="Bezeichnung, Inv.-Nr., Seriennr., Verkäufer, ASN, Beleg-Nr.…">
+     </div>
+     <div class="form-group">
+         <label>Typ</label>
+@@ -329,6 +326,7 @@ function fv(string $key, array $editData, array $errors): string {
+             <option value="aktiv"        <?= $filter['stat'] === 'aktiv'        ? 'selected' : '' ?>>Aktiv</option>
+             <option value="defekt"       <?= $filter['stat'] === 'defekt'       ? 'selected' : '' ?>>Defekt</option>
+             <option value="ausgemustert" <?= $filter['stat'] === 'ausgemustert' ? 'selected' : '' ?>>Ausgemustert</option>
++            <option value="lager"        <?= $filter['stat'] === 'lager'        ? 'selected' : '' ?>>Im Lager</option>
+         </select>
+     </div>
+     <div class="form-group" style="min-width:auto">
+@@ -341,6 +339,10 @@ function fv(string $key, array $editData, array $errors): string {
+         <a href="geraete.php" class="btn btn-secondary">Reset</a>
+     </div>
+     <?php endif; ?>
++    <div class="form-group" style="min-width:auto">
++        <label>&nbsp;</label>
++        <div data-columns-for="mainTable"></div>
++    </div>
+ </form>
+ 
+ <div class="card">
+@@ -348,63 +350,25 @@ function fv(string $key, array $editData, array $errors): string {
+     <h2>Alle Geräte <span class="badge badge-blue"><?= count($geraete) ?></span></h2>
+ </div>
+ <div class="table-wrap">
+-<table class="table" id="mainTable">
++<table class="table" id="mainTable" data-table-key="geraete" data-sortable data-columns>
+ <thead>
+ <tr>
+-    <th>Inv.-Nr.</th>
+-    <th>Bezeichnung</th>
+-    <th>Typ</th>
+-    <th>Seriennr.</th>
+-    <th>Kaufdatum</th>
+-    <th>Garantie</th>
+-    <th>Standort</th>
+-    <th>Status</th>
+-    <th></th>
++<?= geraeteSpaltenKopf(['inv', 'bez', 'typ', 'sn', 'kauf', 'garantie', 'standort', 'status']) ?>
++    <th data-nosort></th>
+ </tr>
+ </thead>
+ <tbody>
++<?php $spalten = array_keys(geraeteSpalten()); ?>
+ <?php if (empty($geraete)): ?>
+-<tr><td colspan="9">
++<tr><td colspan="<?= count($spalten) + 1 ?>">
+     <div class="empty-state">
+         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+         <p>Keine Geräte gefunden. <a href="geraete.php?action=add">Erstes Gerät anlegen →</a></p>
+     </div>
+ </td></tr>
+-<?php else: foreach ($geraete as $g):
+-    $room  = getCurrentRoom((int)$g['id']);
+-    $garSt = garantieStatus($g);
+-?>
++<?php else: foreach ($geraete as $g): ?>
+ <tr class="<?= $g['defekt'] ? 'row-defect' : '' ?> <?= $g['ausgemustert_am'] ? 'row-retired' : '' ?>">
+-    <td><a href="geraete_detail.php?id=<?= (int)$g['id'] ?>" class="mono"><?= e($g['inventarnummer']) ?></a></td>
+-    <td><a href="geraete_detail.php?id=<?= (int)$g['id'] ?>"><?= e($g['bezeichnung']) ?></a></td>
+-    <td><span class="text-muted small"><?= e($g['geraetetyp'] ?? '–') ?></span></td>
+-    <td class="mono small"><?= e($g['seriennummer'] ?? '–') ?></td>
+-    <td class="small"><?= fmtDate($g['kaufdatum'] ?? '') ?></td>
+-    <td>
+-        <?php if ($garSt === 'abgelaufen'): ?>
+-            <span class="badge badge-gray">abgelaufen</span>
+-        <?php elseif ($garSt !== 'unbekannt'): ?>
+-            <span class="badge badge-green"><?= e($garSt) ?></span>
+-        <?php else: ?>
+-            <span class="text-muted small">–</span>
+-        <?php endif; ?>
+-    </td>
+-    <td>
+-        <?php if ($room): ?>
+-            <span class="badge badge-blue"><?= e($room['etage']) ?> · <?= e($room['raum_name']) ?></span>
+-        <?php else: ?>
+-            <span class="badge badge-gray">📦 Lager</span>
+-        <?php endif; ?>
+-    </td>
+-    <td>
+-        <?php if ($g['defekt']): ?>
+-            <span class="badge badge-red">⚠ Defekt</span>
+-        <?php elseif ($g['ausgemustert_am']): ?>
+-            <span class="badge badge-gray">Ausgemustert</span>
+-        <?php else: ?>
+-            <span class="badge badge-green">Aktiv</span>
+-        <?php endif; ?>
+-    </td>
++    <?php foreach ($spalten as $col) echo geraetZelle($col, $g); ?>
+     <td>
+         <div class="d-flex gap-1">
+             <a href="geraete.php?action=edit&id=<?= (int)$g['id'] ?>"
+diff --git a/includes/functions.php b/includes/functions.php
+index e63fb59..742eb36 100644
+--- a/includes/functions.php
++++ b/includes/functions.php
+@@ -147,3 +147,146 @@ function garantieStatus(array $g): string {
+         return 'unbekannt';
+     }
+ }
++
++// ─── GARANTIE-ENDE (ISO-Datum, für Sortierung) ─────────────────
++function garantieEnde(array $g): ?string {
++    if (empty($g['kaufdatum']) || empty($g['garantiezeit_monate'])) return null;
++    try {
++        $end = new DateTime($g['kaufdatum']);
++        $end->modify('+' . (int)$g['garantiezeit_monate'] . ' months');
++        return $end->format('Y-m-d');
++    } catch (Exception $e) {
++        return null;
++    }
++}
++
++// ─── GERÄTE-LISTEN: gemeinsames SQL ────────────────────────────
++// Liefert g.* plus aktuellen Raum (raum_id, raum_name, raum_etage) ohne N+1-Abfragen.
++function geraeteListSql(): string {
++    return "SELECT g.*, r.id AS raum_id, r.bezeichnung AS raum_name, r.etage AS raum_etage
++            FROM geraete g
++            LEFT JOIN raeume r ON r.id = (
++                SELECT grh.raum_id FROM geraete_raum_historie grh
++                WHERE grh.geraete_id = g.id AND grh.datum_bis IS NULL
++                ORDER BY grh.datum_von DESC LIMIT 1
++            )";
++}
++
++// Volltextsuche über alle relevanten Gerätefelder (inkl. Verkäufer, Paperless ASN, Belegnummer)
++function geraeteSucheWhere(string $q, array &$params): string {
++    $cols = [
++        'g.bezeichnung', 'g.inventarnummer', 'g.seriennummer', 'g.geraetetyp',
++        'g.verkaeufer', 'g.paperless_asn', 'g.belegnummer',
++        'g.mac_adresse', 'g.ip_adresse', 'g.bemerkung',
++        'r.bezeichnung', 'r.etage',
++    ];
++    $like = '%' . $q . '%';
++    foreach ($cols as $_) $params[] = $like;
++    return '(' . implode(' LIKE ? OR ', $cols) . ' LIKE ?)';
++}
++
++// ─── GERÄTE-SPALTEN (für Sortierung / Spaltenauswahl) ──────────
++// key => [Label, Typ (text|num|date)]
++function geraeteSpalten(): array {
++    return [
++        'inv'      => ['Inv.-Nr.',        'text'],
++        'bez'      => ['Bezeichnung',     'text'],
++        'typ'      => ['Typ',             'text'],
++        'sn'       => ['Seriennr.',       'text'],
++        'asn'      => ['Paperless ASN',   'text'],
++        'beleg'    => ['Belegnr.',        'text'],
++        'kauf'     => ['Kaufdatum',       'date'],
++        'garmon'   => ['Garantie (Mon.)', 'num'],
++        'garantie' => ['Garantie',        'date'],
++        'verk'     => ['Verkäufer',       'text'],
++        'mac'      => ['MAC-Adresse',     'text'],
++        'ip'       => ['IP-Adresse',      'text'],
++        'standort' => ['Standort',        'text'],
++        'status'   => ['Status',          'text'],
++        'ausg'     => ['Ausgemustert am', 'date'],
++        'bem'      => ['Bemerkung',       'text'],
++        'created'  => ['Angelegt',        'date'],
++        'updated'  => ['Geändert',        'date'],
++    ];
++}
++
++// <th>-Zeile; $sichtbar = standardmäßig sichtbare Spalten
++function geraeteSpaltenKopf(array $sichtbar): string {
++    $html = '';
++    foreach (geraeteSpalten() as $key => [$label, $type]) {
++        $html .= '<th data-col="' . $key . '" data-type="' . $type . '"'
++               . (in_array($key, $sichtbar, true) ? '' : ' data-hidden')
++               . '>' . e($label) . "</th>\n";
++    }
++    return $html;
++}
++
++function _td(string $html, ?string $sort = null, string $class = ''): string {
++    return '<td' . ($class !== '' ? ' class="' . $class . '"' : '')
++         . ($sort !== null ? ' data-sort="' . e($sort) . '"' : '')
++         . '>' . $html . '</td>';
++}
++
++// Eine Zelle für Spalte $col eines Geräts (erwartet Zeile aus geraeteListSql())
++function geraetZelle(string $col, array $g): string {
++    $link  = 'geraete_detail.php?id=' . (int)$g['id'];
++    $dash  = '<span class="text-muted small">–</span>';
++    $txt   = fn($v) => ($v === null || $v === '') ? null : (string)$v;
++    switch ($col) {
++        case 'inv':
++            return _td('<a href="' . $link . '" class="mono">' . e($g['inventarnummer']) . '</a>', $g['inventarnummer']);
++        case 'bez':
++            return _td('<a href="' . $link . '">' . e($g['bezeichnung']) . '</a>', $g['bezeichnung']);
++        case 'typ':
++            $v = $txt($g['geraetetyp']);
++            return _td($v === null ? $dash : '<span class="text-muted small">' . e($v) . '</span>', $v ?? '');
++        case 'sn': case 'asn': case 'beleg': case 'mac':
++            $field = ['sn' => 'seriennummer', 'asn' => 'paperless_asn', 'beleg' => 'belegnummer', 'mac' => 'mac_adresse'][$col];
++            $v = $txt($g[$field]);
++            return _td($v === null ? '–' : e($v), $v ?? '', 'mono small');
++        case 'verk':
++            $v = $txt($g['verkaeufer']);
++            return _td($v === null ? $dash : e($v), $v ?? '', 'small');
++        case 'kauf': case 'ausg':
++            $field = $col === 'kauf' ? 'kaufdatum' : 'ausgemustert_am';
++            $v = $txt($g[$field]);
++            return _td(fmtDate($v), $v ?? '', 'small');
++        case 'created': case 'updated':
++            $field = $col === 'created' ? 'created_at' : 'updated_at';
++            $v = $txt($g[$field] ?? null);
++            return _td(fmtDatetime($v), $v ?? '', 'small text-muted');
++        case 'garmon':
++            $m = (int)$g['garantiezeit_monate'];
++            return _td($m ? (string)$m : '–', $m ? (string)$m : '', 'small');
++        case 'garantie':
++            $st = garantieStatus($g);
++            if ($st === 'abgelaufen')     $h = '<span class="badge badge-gray">abgelaufen</span>';
++            elseif ($st !== 'unbekannt')  $h = '<span class="badge badge-green">' . e($st) . '</span>';
++            else                          $h = $dash;
++            return _td($h, garantieEnde($g) ?? '');
++        case 'ip':
++            $v = $txt($g['ip_adresse']);
++            if ($v === null || $v === '0.0.0.0') return _td('<span class="text-muted small">DHCP</span>', '');
++            // IPv4 für korrekte Sortierung auffüllen
++            $sort = preg_match('/^\d{1,3}(\.\d{1,3}){3}$/', $v)
++                  ? implode('.', array_map(fn($p) => str_pad($p, 3, '0', STR_PAD_LEFT), explode('.', $v)))
++                  : $v;
++            return _td(e($v), $sort, 'mono small');
++        case 'standort':
++            if (!empty($g['raum_id'])) {
++                $label = ($g['raum_etage'] !== '' && $g['raum_etage'] !== null ? $g['raum_etage'] . ' · ' : '') . $g['raum_name'];
++                return _td('<a href="raum_detail.php?id=' . (int)$g['raum_id'] . '" class="badge badge-blue">' . e($label) . '</a>', $label);
++            }
++            return _td('<span class="badge badge-gray">📦 Lager</span>', 'Lager');
++        case 'status':
++            if ($g['defekt'])              return _td('<span class="badge badge-red">⚠ Defekt</span>', 'Defekt');
++            if ($g['ausgemustert_am'])     return _td('<span class="badge badge-gray">Ausgemustert</span>', 'Ausgemustert');
++            return _td('<span class="badge badge-green">Aktiv</span>', 'Aktiv');
++        case 'bem':
++            $v = $txt($g['bemerkung']);
++            if ($v === null) return _td($dash, '');
++            $short = mb_strlen($v) > 60 ? mb_substr($v, 0, 60) . '…' : $v;
++            return '<td class="small text-muted" title="' . e($v) . '">' . e($short) . '</td>';
++    }
++    return '<td></td>';
++}
+diff --git a/lager.php b/lager.php
+index 72ae54e..14c7490 100644
+--- a/lager.php
++++ b/lager.php
+@@ -6,31 +6,43 @@ require_once __DIR__ . '/includes/functions.php';
+ $pdo = getDB();
+ 
+ $filter = [
+-    'q'   => trim($_GET['q']   ?? ''),
+-    'typ' => trim($_GET['typ'] ?? ''),
++    'q'      => trim($_GET['q']      ?? ''),
++    'typ'    => trim($_GET['typ']    ?? ''),
++    'ansicht'=> trim($_GET['ansicht'] ?? ''),
+ ];
++$ansichten = [
++    ''            => 'Verfügbar (im Lager, nicht defekt)',
++    'defekt'      => 'Defekt im Lager',
++    'alle'        => 'Alles im Lager (inkl. defekt)',
++    'defekt_alle' => 'Alle defekten Geräte (auch in Räumen)',
++];
++if (!isset($ansichten[$filter['ansicht']])) $filter['ansicht'] = '';
+ 
+-$where  = ['g.defekt=0', 'g.ausgemustert_am IS NULL'];
++$where  = ['g.ausgemustert_am IS NULL'];
+ $params = [];
+ // Im Lager = kein aktiver Raum-Eintrag
+-$where[] = 'NOT EXISTS (SELECT 1 FROM geraete_raum_historie grh WHERE grh.geraete_id=g.id AND grh.datum_bis IS NULL)';
+-
+-if ($filter['q']) {
+-    $where[] = '(g.bezeichnung LIKE ? OR g.inventarnummer LIKE ? OR g.seriennummer LIKE ? OR g.geraetetyp LIKE ?)';
+-    $q = '%' . $filter['q'] . '%';
+-    array_push($params, $q, $q, $q, $q);
++$imLager = 'NOT EXISTS (SELECT 1 FROM geraete_raum_historie grh WHERE grh.geraete_id=g.id AND grh.datum_bis IS NULL)';
++switch ($filter['ansicht']) {
++    case 'defekt':      $where[] = 'g.defekt=1'; $where[] = $imLager; break;
++    case 'alle':        $where[] = $imLager; break;
++    case 'defekt_alle': $where[] = 'g.defekt=1'; break;
++    default:            $where[] = 'g.defekt=0'; $where[] = $imLager;
+ }
++
++if ($filter['q'])   { $where[] = geraeteSucheWhere($filter['q'], $params); }
+ if ($filter['typ']) { $where[] = 'g.geraetetyp=?'; $params[] = $filter['typ']; }
+ 
+ $whereStr = implode(' AND ', $where);
+-$st = $pdo->prepare("SELECT g.* FROM geraete g WHERE $whereStr ORDER BY g.bezeichnung");
++$st = $pdo->prepare(geraeteListSql() . " WHERE $whereStr ORDER BY g.bezeichnung");
+ $st->execute($params);
+ $geraete = $st->fetchAll();
+ $typen   = getGeraetetypen();
+ 
+ // Statistik
+-$totalLager    = count($geraete);
+-$defektImLager = $pdo->query("SELECT COUNT(*) FROM geraete g WHERE g.defekt=1 AND NOT EXISTS (SELECT 1 FROM geraete_raum_historie grh WHERE grh.geraete_id=g.id AND grh.datum_bis IS NULL)")->fetchColumn();
++$totalLager    = $pdo->query("SELECT COUNT(*) FROM geraete g WHERE g.defekt=0 AND g.ausgemustert_am IS NULL AND $imLager")->fetchColumn();
++$defektImLager = $pdo->query("SELECT COUNT(*) FROM geraete g WHERE g.defekt=1 AND g.ausgemustert_am IS NULL AND $imLager")->fetchColumn();
++
++$stLast = $pdo->prepare('SELECT grh.datum_von, grh.datum_bis, r.etage, r.bezeichnung FROM geraete_raum_historie grh LEFT JOIN raeume r ON r.id=grh.raum_id WHERE grh.geraete_id=? ORDER BY grh.datum_von DESC LIMIT 1');
+ 
+ $pageTitle = 'Lager';
+ require __DIR__ . '/includes/header.php';
+@@ -53,19 +65,19 @@ require __DIR__ . '/includes/header.php';
+     <div class="stat-card amber">
+         <div class="stat-label">Im Lager</div>
+         <div class="stat-value"><?= $totalLager ?></div>
+-        <div class="stat-sub">verfügbare Geräte</div>
++        <div class="stat-sub"><a href="lager.php">verfügbare Geräte</a></div>
+     </div>
+     <div class="stat-card red">
+         <div class="stat-label">Defekt im Lager</div>
+         <div class="stat-value"><?= $defektImLager ?></div>
+-        <div class="stat-sub">nicht buchbar</div>
++        <div class="stat-sub"><a href="lager.php?ansicht=defekt">nicht buchbar</a></div>
+     </div>
+ </div>
+ 
+ <form method="get" class="filter-bar">
+     <div class="form-group filter-search">
+         <label>Suche</label>
+-        <input type="text" id="globalSearch" name="q" class="form-control" value="<?= e($filter['q']) ?>" placeholder="Bezeichnung, Inv.-Nr., Seriennr.…">
++        <input type="text" id="globalSearch" name="q" class="form-control" value="<?= e($filter['q']) ?>" placeholder="Bezeichnung, Inv.-Nr., Seriennr., Verkäufer, ASN, Beleg-Nr.…">
+     </div>
+     <div class="form-group">
+         <label>Gerätetyp</label>
+@@ -76,6 +88,14 @@ require __DIR__ . '/includes/header.php';
+             <?php endforeach; ?>
+         </select>
+     </div>
++    <div class="form-group">
++        <label>Anzeige</label>
++        <select name="ansicht" class="form-control" onchange="this.form.submit()">
++            <?php foreach ($ansichten as $k => $lbl): ?>
++            <option value="<?= e($k) ?>" <?= $filter['ansicht']===$k?'selected':'' ?>><?= e($lbl) ?></option>
++            <?php endforeach; ?>
++        </select>
++    </div>
+     <div class="form-group" style="min-width:auto">
+         <label>&nbsp;</label>
+         <button type="submit" class="btn btn-primary">Filtern</button>
+@@ -86,60 +106,57 @@ require __DIR__ . '/includes/header.php';
+         <a href="lager.php" class="btn btn-secondary">Reset</a>
+     </div>
+     <?php endif; ?>
++    <div class="form-group" style="min-width:auto">
++        <label>&nbsp;</label>
++        <div data-columns-for="mainTable"></div>
++    </div>
+ </form>
+ 
+ <div class="card">
+ <div class="card-header">
+-    <h2>Geräte im Lager <span class="badge badge-amber"><?= count($geraete) ?></span></h2>
++    <h2><?= e($ansichten[$filter['ansicht']]) ?> <span class="badge badge-amber"><?= count($geraete) ?></span></h2>
+ </div>
+ <div class="table-wrap">
+-<table class="table" id="mainTable">
++<table class="table" id="mainTable" data-table-key="lager" data-sortable data-columns>
+ <thead>
+ <tr>
+-    <th>Inv.-Nr.</th>
+-    <th>Bezeichnung</th>
+-    <th>Typ</th>
+-    <th>Seriennr.</th>
+-    <th>Kaufdatum</th>
+-    <th>Garantie</th>
+-    <th>Zuletzt gebucht</th>
+-    <th></th>
++<?= geraeteSpaltenKopf(['inv', 'bez', 'typ', 'sn', 'kauf', 'garantie', 'status']) ?>
++    <th data-col="zuletzt" data-type="date">Zuletzt gebucht</th>
++    <th data-nosort></th>
+ </tr>
+ </thead>
+ <tbody>
++<?php $spalten = array_keys(geraeteSpalten()); ?>
+ <?php if (empty($geraete)): ?>
+-<tr><td colspan="8">
++<tr><td colspan="<?= count($spalten) + 2 ?>">
+     <div class="empty-state">
+         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 9h18"/></svg>
+-        <p>Keine Geräte im Lager</p>
++        <p>Keine Geräte gefunden</p>
+     </div>
+ </td></tr>
+ <?php else: foreach ($geraete as $g):
+     // Letzten Raum-Eintrag finden
+-    $lastRoom = $pdo->prepare('SELECT grh.datum_bis, r.etage, r.bezeichnung FROM geraete_raum_historie grh LEFT JOIN raeume r ON r.id=grh.raum_id WHERE grh.geraete_id=? ORDER BY grh.datum_von DESC LIMIT 1');
+-    $lastRoom->execute([$g['id']]);
+-    $lastRoom = $lastRoom->fetch();
+-    $garSt = garantieStatus($g);
++    $stLast->execute([$g['id']]);
++    $lastRoom = $stLast->fetch();
++    $lastSort = $lastRoom ? ($lastRoom['datum_bis'] ?? $lastRoom['datum_von']) : '';
+ ?>
+-<tr>
+-    <td><a href="geraete_detail.php?id=<?= $g['id'] ?>" class="mono"><?= e($g['inventarnummer']) ?></a></td>
+-    <td><a href="geraete_detail.php?id=<?= $g['id'] ?>"><?= e($g['bezeichnung']) ?></a></td>
+-    <td><span class="text-muted small"><?= e($g['geraetetyp']??'–') ?></span></td>
+-    <td class="mono small"><?= e($g['seriennummer']??'–') ?></td>
+-    <td class="small"><?= fmtDate($g['kaufdatum']) ?></td>
+-    <td>
+-        <?php if ($g['garantiezeit_monate'] && $g['kaufdatum']): ?>
+-            <span class="badge <?= $garSt==='abgelaufen'?'badge-gray':'badge-green' ?>"><?= e($garSt) ?></span>
+-        <?php else: ?><span class="text-muted small">–</span><?php endif; ?>
+-    </td>
+-    <td class="small text-muted">
+-        <?php if ($lastRoom): ?>
++<tr class="<?= $g['defekt'] ? 'row-defect' : '' ?>">
++    <?php foreach ($spalten as $col) echo geraetZelle($col, $g); ?>
++    <td class="small text-muted" data-sort="<?= e($lastSort) ?>">
++        <?php if ($lastRoom && $lastRoom['datum_bis']): ?>
+             <?= fmtDatetime($lastRoom['datum_bis']) ?>
+             <br><span class="text-muted" style="font-size:10px">aus: <?= e($lastRoom['etage']?$lastRoom['etage'].' · ':'') ?><?= e($lastRoom['bezeichnung']??'–') ?></span>
++        <?php elseif ($lastRoom): ?>
++            seit <?= fmtDatetime($lastRoom['datum_von']) ?>
++            <br><span class="text-muted" style="font-size:10px">in: <?= e($lastRoom['etage']?$lastRoom['etage'].' · ':'') ?><?= e($lastRoom['bezeichnung']??'–') ?></span>
+         <?php else: ?>–<?php endif; ?>
+     </td>
+     <td>
+-        <a href="buchung.php?geraete_id=<?= $g['id'] ?>" class="btn btn-primary btn-sm">📍 Einbuchen</a>
++        <?php if ($g['defekt']): ?>
++            <a href="geraete.php?action=edit&id=<?= (int)$g['id'] ?>" class="btn btn-secondary btn-sm">Bearbeiten</a>
++        <?php elseif (empty($g['raum_id'])): ?>
++            <a href="buchung.php?geraete_id=<?= (int)$g['id'] ?>" class="btn btn-primary btn-sm">📍 Einbuchen</a>
++        <?php endif; ?>
+     </td>
+ </tr>
+ <?php endforeach; endif; ?>
+diff --git a/raeume.php b/raeume.php
+index 2586ae9..35057c4 100644
+--- a/raeume.php
++++ b/raeume.php
+@@ -78,19 +78,41 @@ if (in_array($action, ['edit']) && $editId) {
+     }
+ }
+ 
+-// ── Liste ──────────────────────────────────────────────────────
+-$raeume = $pdo->query(
+-    'SELECT r.*,
++// ── Liste mit Suche ────────────────────────────────────────────
++$filter = [
++    'q'     => trim($_GET['q']     ?? ''),
++    'etage' => trim($_GET['etage'] ?? ''),
++];
++$where  = ['1=1'];
++$params = [];
++if ($filter['q'] !== '') {
++    // Raum-Name, Etage oder ein aktuell dort eingebuchtes Gerät
++    $where[] = '(r.bezeichnung LIKE ? OR r.etage LIKE ? OR EXISTS (
++                    SELECT 1 FROM geraete_raum_historie h2
++                    JOIN geraete g2 ON g2.id = h2.geraete_id
++                    WHERE h2.raum_id = r.id AND h2.datum_bis IS NULL
++                      AND (g2.bezeichnung LIKE ? OR g2.inventarnummer LIKE ? OR g2.seriennummer LIKE ?)))';
++    $q = '%' . $filter['q'] . '%';
++    array_push($params, $q, $q, $q, $q, $q);
++}
++if ($filter['etage'] !== '') { $where[] = 'r.etage = ?'; $params[] = $filter['etage']; }
++$whereStr = implode(' AND ', $where);
++
++$st = $pdo->prepare(
++    "SELECT r.*,
+             COUNT(DISTINCT grh.geraete_id) AS geraete_count
+      FROM raeume r
+      LEFT JOIN geraete_raum_historie grh
+             ON grh.raum_id = r.id AND grh.datum_bis IS NULL
++     WHERE $whereStr
+      GROUP BY r.id
+-     ORDER BY r.etage, r.bezeichnung'
+-)->fetchAll();
++     ORDER BY r.etage, r.bezeichnung"
++);
++$st->execute($params);
++$raeume = $st->fetchAll();
+ 
+-$etagen = array_unique(array_filter(array_column($raeume, 'etage')));
+-sort($etagen);
++$etagen = $pdo->query("SELECT DISTINCT etage FROM raeume WHERE etage <> '' ORDER BY etage")
++              ->fetchAll(PDO::FETCH_COLUMN);
+ 
+ $pageTitle = 'Räume';
+ require __DIR__ . '/includes/header.php';
+@@ -172,19 +194,48 @@ $fBez   = !empty($errors) ? ($_POST['bezeichnung'] ?? '') : ($editData['bezeichn
+     </div>
+ </div>
+ 
++<!-- Filter -->
++<form method="get" action="raeume.php" class="filter-bar">
++    <div class="form-group filter-search">
++        <label>Suche</label>
++        <input type="text" id="roomSearch" name="q" class="form-control"
++               value="<?= e($filter['q']) ?>"
++               placeholder="Raum, Etage oder Gerät im Raum…">
++    </div>
++    <div class="form-group">
++        <label>Etage</label>
++        <select name="etage" class="form-control">
++            <option value="">Alle Etagen</option>
++            <?php foreach ($etagen as $et): ?>
++            <option value="<?= e($et) ?>" <?= $filter['etage'] === $et ? 'selected' : '' ?>><?= e($et) ?></option>
++            <?php endforeach; ?>
++        </select>
++    </div>
++    <div class="form-group" style="min-width:auto">
++        <label>&nbsp;</label>
++        <button type="submit" class="btn btn-primary">Filtern</button>
++    </div>
++    <?php if (array_filter($filter)): ?>
++    <div class="form-group" style="min-width:auto">
++        <label>&nbsp;</label>
++        <a href="raeume.php" class="btn btn-secondary">Reset</a>
++    </div>
++    <?php endif; ?>
++</form>
++
+ <div class="card">
+ <div class="card-header">
+-    <h2>Alle Räume <span class="badge badge-blue"><?= count($raeume) ?></span></h2>
++    <h2><?= array_filter($filter) ? 'Gefundene Räume' : 'Alle Räume' ?> <span class="badge badge-blue"><?= count($raeume) ?></span></h2>
+ </div>
+ <div class="table-wrap">
+-<table class="table" id="mainTable">
++<table class="table" id="mainTable" data-table-key="raeume" data-sortable>
+ <thead>
+     <tr>
+-        <th>#</th>
+-        <th>Etage</th>
+-        <th>Bezeichnung</th>
+-        <th>Geräte aktuell</th>
+-        <th></th>
++        <th data-col="id" data-type="num">#</th>
++        <th data-col="etage">Etage</th>
++        <th data-col="bez">Bezeichnung</th>
++        <th data-col="count" data-type="num">Geräte aktuell</th>
++        <th data-nosort></th>
+     </tr>
+ </thead>
+ <tbody>
+@@ -192,13 +243,17 @@ $fBez   = !empty($errors) ? ($_POST['bezeichnung'] ?? '') : ($editData['bezeichn
+ <tr><td colspan="5">
+     <div class="empty-state">
+         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
++        <?php if (array_filter($filter)): ?>
++        <p>Keine Räume gefunden.</p>
++        <?php else: ?>
+         <p>Noch keine Räume angelegt. <a href="raeume.php?action=add">Jetzt ersten Raum anlegen →</a></p>
++        <?php endif; ?>
+     </div>
+ </td></tr>
+ <?php else: foreach ($raeume as $r): ?>
+ <tr>
+     <td class="mono text-muted small"><?= (int)$r['id'] ?></td>
+-    <td>
++    <td data-sort="<?= e($r['etage']) ?>">
+         <?php if ($r['etage']): ?>
+             <span class="badge badge-blue"><?= e($r['etage']) ?></span>
+         <?php else: ?>
+@@ -210,7 +265,7 @@ $fBez   = !empty($errors) ? ($_POST['bezeichnung'] ?? '') : ($editData['bezeichn
+             <strong><?= e($r['bezeichnung']) ?></strong>
+         </a>
+     </td>
+-    <td>
++    <td data-sort="<?= (int)$r['geraete_count'] ?>">
+         <?php if ($r['geraete_count'] > 0): ?>
+             <span class="badge badge-green"><?= (int)$r['geraete_count'] ?> Gerät<?= $r['geraete_count'] != 1 ? 'e' : '' ?></span>
+         <?php else: ?>
+-- 
+2.43.0
+

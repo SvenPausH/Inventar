@@ -2,6 +2,8 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/auth.php';
+requireLogin();
 
 $pdo = getDB();
 
@@ -69,7 +71,7 @@ require __DIR__ . '/includes/header.php';
     </div>
     <div class="form-group">
         <label>Gerätetyp</label>
-        <select name="typ" class="form-control">
+        <select name="typ" id="filterTyp" class="form-control">
             <option value="">Alle</option>
             <?php foreach ($typen as $t): ?>
             <option value="<?= e($t) ?>" <?= $filter['typ']===$t?'selected':'' ?>><?= e($t) ?></option>
@@ -93,7 +95,7 @@ require __DIR__ . '/includes/header.php';
     <h2>Geräte im Lager <span class="badge badge-amber"><?= count($geraete) ?></span></h2>
 </div>
 <div class="table-wrap">
-<table class="table" id="mainTable">
+<table class="table" id="lagerTable">
 <thead>
 <tr>
     <th>Inv.-Nr.</th>

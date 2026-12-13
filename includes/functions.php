@@ -44,11 +44,33 @@ function fmtDatetime(?string $d): string {
 }
 function parseDate(string $d): ?string {
     $d = trim($d);
-    if (preg_match('/^(\d{2})\.(\d{2})\.(\d{4})$/', $d, $m)) {
-        return $m[3] . '-' . $m[2] . '-' . $m[1];
-    }
+    if ($d === '') return null;
+
+    // Bereits ISO-Format: yyyy-mm-dd
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) return $d;
-    return null;
+
+    // Trennzeichen normalisieren (/ und - erlauben, alles auf . setzen)
+    $d = str_replace(['/', '-'], '.', $d);
+
+    // Muss jetzt d.m.y oder d.m.yy oder d.m.yyyy sein
+    if (!preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/', $d, $m)) return null;
+
+    $day  = (int)$m[1];
+    $mon  = (int)$m[2];
+    $year = (int)$m[3];
+
+    // Zweistelliges Jahr → vierstellig
+    // 00–49 → 2000–2049, 50–99 → 1950–1999
+    if ($year < 100) {
+        $year += ($year <= 49) ? 2000 : 1900;
+    }
+
+    // Plausibilitätsprüfung
+    if ($mon  < 1 || $mon  > 12) return null;
+    if ($day  < 1 || $day  > 31) return null;
+    if ($year < 1900 || $year > 2100) return null;
+
+    return sprintf('%04d-%02d-%02d', $year, $mon, $day);
 }
 function parseDatetime(string $d): string {
     $d = trim($d);

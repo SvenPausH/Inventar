@@ -69,6 +69,19 @@ if (isset($_POST['install'])) {
             FOREIGN KEY (`geraete_id`) REFERENCES `geraete`(`id`) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+        
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `users` (
+            `id`            INT AUTO_INCREMENT PRIMARY KEY,
+            `username`      VARCHAR(80)  NOT NULL UNIQUE,
+            `password_hash` VARCHAR(255) NOT NULL,
+            `display_name`  VARCHAR(150) DEFAULT NULL,
+            `email`         VARCHAR(255) DEFAULT NULL,
+            `role`          ENUM('admin','user') NOT NULL DEFAULT 'user',
+            `active`        TINYINT(1)   NOT NULL DEFAULT 1,
+            `last_login`    DATETIME     DEFAULT NULL,
+            `created_at`    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
         $success[] = 'Datenbank und Tabellen erfolgreich erstellt!';
     } catch (PDOException $e) {
         $errors[] = 'SQL-Fehler: ' . $e->getMessage();
@@ -117,6 +130,7 @@ if (isset($_POST['install'])) {
 <tr><td class="mono">geraete_historie</td><td>Ereignis-Historie pro Gerät</td></tr>
 <tr><td class="mono">raeume</td><td>Räume nach Etage</td></tr>
 <tr><td class="mono">geraete_raum_historie</td><td>Standort-Historie (Buchungen)</td></tr>
+<tr><td class="mono">users</td><td>Benutzerkonten (Authentifizierung)</td></tr>
 </tbody></table>
 </div></div>
 </div></main>

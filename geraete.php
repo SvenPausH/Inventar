@@ -2,6 +2,8 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/auth.php';
+requireLogin();
 
 $pdo    = getDB();
 $action = $_POST['action'] ?? $_GET['action'] ?? 'list';
@@ -223,7 +225,7 @@ function fv(string $key, array $editData, array $errors): string {
             <input type="text" name="kaufdatum" class="form-control"
                    value="<?= fv('kaufdatum', $editData, $errors)
                         ? fmtDate(fv('kaufdatum', $editData, $errors)) : '' ?>"
-                   placeholder="TT.MM.JJJJ">
+                   placeholder="z.B. 1.1.24 oder 01.01.2024">
             <div class="form-hint">Format: TT.MM.JJJJ</div>
         </div>
 
@@ -261,7 +263,7 @@ function fv(string $key, array $editData, array $errors): string {
             <input type="text" name="ausgemustert_am" class="form-control"
                    value="<?= fv('ausgemustert_am', $editData, $errors)
                         ? fmtDate(fv('ausgemustert_am', $editData, $errors)) : '' ?>"
-                   placeholder="TT.MM.JJJJ (leer = aktiv)">
+                   placeholder="z.B. 1.1.24 (leer = aktiv)">
         </div>
 
         <div class="form-group form-full">
@@ -315,7 +317,7 @@ function fv(string $key, array $editData, array $errors): string {
     </div>
     <div class="form-group">
         <label>Typ</label>
-        <select name="typ" class="form-control">
+        <select name="typ" id="filterTyp" class="form-control">
             <option value="">Alle Typen</option>
             <?php foreach ($typen as $t): ?>
             <option value="<?= e($t) ?>" <?= $filter['typ'] === $t ? 'selected' : '' ?>><?= e($t) ?></option>
@@ -324,7 +326,7 @@ function fv(string $key, array $editData, array $errors): string {
     </div>
     <div class="form-group">
         <label>Status</label>
-        <select name="stat" class="form-control">
+        <select name="stat" id="filterStatus" class="form-control">
             <option value="">Alle</option>
             <option value="aktiv"        <?= $filter['stat'] === 'aktiv'        ? 'selected' : '' ?>>Aktiv</option>
             <option value="defekt"       <?= $filter['stat'] === 'defekt'       ? 'selected' : '' ?>>Defekt</option>
