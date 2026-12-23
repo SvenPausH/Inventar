@@ -14,7 +14,7 @@ define('DB_CHARSET', 'utf8mb4');
 
 // ── ANWENDUNG ────────────────────────────────────────────────
 define('APP_NAME',    'Haushalts-Inventar');
-define('APP_VERSION', '1.0.0');
+define('APP_VERSION', '1.1.0');
 
 // BASE_URL: '' wenn im Webroot, sonst z.B. '/inventar'
 define('BASE_URL', '');
@@ -25,6 +25,13 @@ define('ADMIN_MODE_PASSWORD', 'Admin1234!');  // BITTE ÄNDERN!
 
 // ── ZEITZONE ─────────────────────────────────────────────────
 date_default_timezone_set('Europe/Berlin');
+
+// ── SSO (optional) ───────────────────────────────────────────
+// Anleitung im README. Weiterleitungsadresse in EGroupware: PUBLIC_URL + /sso.php
+// define('PUBLIC_URL',          'https://www.example.org/inventar');
+// define('OIDC_EGROUPWARE_URL', 'https://egw.example.org/egroupware');
+// define('OIDC_CLIENT_ID',      'inventar');
+// define('OIDC_CLIENT_SECRET',  'geheimnis-aus-egroupware');
 
 // ── SESSION ──────────────────────────────────────────────────
 if (session_status() === PHP_SESSION_NONE) {

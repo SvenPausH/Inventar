@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS `users` (
     `role`          ENUM('admin','user') NOT NULL DEFAULT 'user',
     `active`        TINYINT(1)   NOT NULL DEFAULT 1,
     `last_login`    DATETIME     DEFAULT NULL,
-    `created_at`    TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+    `created_at`    TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    `oidc_sub`      VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL UNIQUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Standard-Admin (Passwort: admin) – bitte nach erster Anmeldung ändern!

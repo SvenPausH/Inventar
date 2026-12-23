@@ -118,8 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'change_pw') {
 }
 
 $users = $pdo->query(
-    'SELECT id, username, display_name, email, role, active, last_login, created_at
-     FROM users ORDER BY username'
+    'SELECT * FROM users ORDER BY username'
 )->fetchAll();
 
 $pageTitle = 'Benutzerverwaltung';
@@ -254,7 +253,7 @@ $fA = !empty($errors) ? isset($_POST['active']) : (bool)($editData['active']    
 <tbody>
 <?php foreach ($users as $u): ?>
 <tr <?= !$u['active']?'style="opacity:.5"':'' ?>>
-    <td class="mono"><?= e($u['username']) ?> <?= $u['id']==$me['id']?'<span class="badge badge-blue">Ich</span>':'' ?></td>
+    <td class="mono"><?= e($u['username']) ?> <?= $u['id']==$me['id']?'<span class="badge badge-blue">Ich</span>':'' ?> <?= !empty($u['oidc_sub'])?'<span class="badge badge-gray" title="Meldet sich per SSO an">SSO</span>':'' ?></td>
     <td><?= e($u['display_name']??'–') ?></td>
     <td class="small text-muted"><?= e($u['email']??'–') ?></td>
     <td><?= $u['role']==='admin'?'<span class="badge badge-amber">Admin</span>':'<span class="badge badge-gray">Benutzer</span>' ?></td>

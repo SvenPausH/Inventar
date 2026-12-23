@@ -3,6 +3,7 @@ require_once __DIR__ . '/config.php';
 
 require_once __DIR__ . '/includes/functions.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/sso.php';
 
 $dsn = sprintf('mysql:host=%s;port=%s;charset=%s', DB_HOST, DB_PORT, DB_CHARSET);
 try {
@@ -97,6 +98,7 @@ if (isset($_POST['install'])) {
             `created_at`    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+        ensureSsoSchema($pdo);
 
         $success[] = 'Datenbank und Tabellen erfolgreich erstellt!';
     } catch (PDOException $e) {
