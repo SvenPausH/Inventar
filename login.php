@@ -13,7 +13,7 @@ if (!empty($_SESSION['user_id'])) {
 ensureAdminExists();
 
 $error    = '';
-$redirect = $_GET['redirect'] ?? (BASE_URL . '/index.php');
+$redirect = safeRedirect($_GET['redirect'] ?? null);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Kein CSRF beim Login nötig (kein State geändert), aber brute-force Schutz
@@ -30,21 +30,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $user = attemptLogin($username, $password);
             if ($user) {
-                // Session regenerieren (Session Fixation verhindern)
-                session_regenerate_id(true);
-                $_SESSION['user_id']       = $user['id'];
-                $_SESSION['user_data']     = $user;
-                $_SESSION['login_attempts']= 0;
-                unset($_SESSION['csrf_token']); // neues Token erzwingen
+                startUserSession($user);
 
                 // Passwort-Änderung erzwingen wenn noch Standard-Passwort
-                if ($username === 'admin' && password_verify('admin', $_POST['password'] ?? '')) {
+                if ($username === 'admin' && $password === 'admin') {
                     flash('warning', 'Sicherheitshinweis: Bitte ändern Sie das Standard-Passwort des Admin-Accounts!');
                 }
 
-                $target = (strpos($redirect, '/') === 0 || strpos($redirect, BASE_URL) === 0)
-                        ? $redirect : BASE_URL . '/index.php';
-                header('Location: ' . $target);
+                header('Location: ' . $redirect);
                 exit;
             } else {
                 $error = 'Benutzername oder Passwort falsch.';
@@ -60,6 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Anmelden – <?= APP_NAME ?></title>
+<?php require __DIR__ . '/includes/icons.php'; ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/style.css">

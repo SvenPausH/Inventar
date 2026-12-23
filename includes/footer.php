@@ -28,8 +28,10 @@
 
 <footer class="app-footer">
     <span><?= APP_NAME ?> v<?= APP_VERSION ?></span>
+    <?php if (isUserAdmin()): ?>
     <span>·</span>
     <a href="<?= BASE_URL ?>/install.php" class="footer-link">Setup</a>
+    <?php endif; ?>
 </footer>
 
 <script src="<?= BASE_URL ?>/assets/app.js?v=<?= @filemtime(__DIR__ . '/../assets/app.js') ?>"></script>

@@ -83,5 +83,7 @@ Im Admin-Modus kann das Buchungsdatum frei gesetzt werden. Aktivierung über:
 ## Sicherheitshinweise
 - CSRF-Schutz auf allen Formularen
 - PDO Prepared Statements (SQL-Injection-Schutz)
-- `install.php` nach Setup löschen oder per `.htaccess` absichern
+- `install.php` sperrt sich, sobald Benutzer existieren; danach nur noch für angemeldete Administratoren
+- `.htaccess` blockiert interne Dateien wie `.git`, Konfigurationsvorlagen und SQL (Apache mit `AllowOverride All`)
+- Standard-Login `admin`/`admin` nach der ersten Anmeldung ändern
 - Admin-Passwort in `config.php` ändern

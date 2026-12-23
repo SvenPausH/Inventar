@@ -92,3 +92,26 @@ function attemptLogin(string $username, string $password): ?array {
     } catch (Exception $e) {}
     return null;
 }
+
+/**
+ * Meldet einen geprüften Benutzer an (Passwort-Login und SSO).
+ */
+function startUserSession(array $user): void {
+    unset($user['password_hash']);
+    session_regenerate_id(true);           // Session Fixation verhindern
+    $_SESSION['user_id']        = $user['id'];
+    $_SESSION['user_data']      = $user;
+    $_SESSION['login_attempts'] = 0;
+    unset($_SESSION['csrf_token'], $_SESSION['admin_mode']);
+}
+
+/**
+ * Erlaubt als Weiterleitungsziel nur Pfade auf dieser Seite.
+ * "//host", "/\\host" und volle URLs würden auf fremde Seiten führen.
+ */
+function safeRedirect($target): string {
+    if (is_string($target) && preg_match('~^/(?![/\\\\])[^\\\\\x00-\x20\x7f]*$~D', $target)) {
+        return $target;
+    }
+    return BASE_URL . '/index.php';
+}
