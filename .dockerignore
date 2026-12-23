@@ -1,0 +1,9 @@
+.git
+.github
+.env
+*.md
+*.patch
+config.php
+_config.php
+config_template.php
+includes/.htaccess
