@@ -3,6 +3,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/functions.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/sso.php';
 
 // Bereits eingeloggt?
 if (!empty($_SESSION['user_id'])) {
@@ -12,10 +13,17 @@ if (!empty($_SESSION['user_id'])) {
 
 ensureAdminExists();
 
-$error    = '';
-$redirect = $_GET['redirect'] ?? (BASE_URL . '/index.php');
+$ssoErrors = [
+    'aus'      => 'SSO ist nicht eingerichtet.',
+    'gesperrt' => 'Dieses Benutzerkonto ist deaktiviert.',
+    'fehler'   => 'Die SSO-Anmeldung ist fehlgeschlagen. Details stehen im Fehlerlog des Servers.',
+];
+$ssoError = $_GET['sso_error'] ?? '';
+$error    = is_string($ssoError) ? ($ssoErrors[$ssoError] ?? '') : '';
+$redirect = safeRedirect($_GET['redirect'] ?? null);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $error = '';
     // Kein CSRF beim Login nötig (kein State geändert), aber brute-force Schutz
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
@@ -30,21 +38,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $user = attemptLogin($username, $password);
             if ($user) {
-                // Session regenerieren (Session Fixation verhindern)
-                session_regenerate_id(true);
-                $_SESSION['user_id']       = $user['id'];
-                $_SESSION['user_data']     = $user;
-                $_SESSION['login_attempts']= 0;
-                unset($_SESSION['csrf_token']); // neues Token erzwingen
+                startUserSession($user);
 
                 // Passwort-Änderung erzwingen wenn noch Standard-Passwort
-                if ($username === 'admin' && password_verify('admin', $_POST['password'] ?? '')) {
+                if ($username === 'admin' && $password === 'admin') {
                     flash('warning', 'Sicherheitshinweis: Bitte ändern Sie das Standard-Passwort des Admin-Accounts!');
                 }
 
-                $target = (strpos($redirect, '/') === 0 || strpos($redirect, BASE_URL) === 0)
-                        ? $redirect : BASE_URL . '/index.php';
-                header('Location: ' . $target);
+                header('Location: ' . $redirect);
                 exit;
             } else {
                 $error = 'Benutzername oder Passwort falsch.';
@@ -60,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Anmelden – <?= APP_NAME ?></title>
+<?php require __DIR__ . '/includes/icons.php'; ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/style.css">
@@ -71,6 +73,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .login-brand h1 { font-size:22px; font-weight:600; margin-top:10px; letter-spacing:-0.5px; }
         .login-brand p  { color:var(--text-muted); font-size:13px; margin-top:4px; }
         .login-card { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-lg); padding:28px; box-shadow:var(--shadow-lg); }
+        .login-or { display:flex; align-items:center; gap:10px; margin:18px 0; font-size:12px; color:var(--text-muted); }
+        .login-or::before, .login-or::after { content:''; flex:1; border-top:1px solid var(--border); }
         .login-footer { text-align:center; margin-top:20px; font-size:12px; color:var(--text-muted); }
     </style>
 </head>
@@ -87,6 +91,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="alert alert-error" style="margin-bottom:16px">
                 <span>✕ <?= e($error) ?></span>
             </div>
+        <?php endif; ?>
+        <?php if (ssoEnabled()): ?>
+        <a href="sso.php?redirect=<?= e(urlencode($redirect)) ?>" class="btn btn-accent w-100" style="justify-content:center">
+            Mit <?= e(ssoConfig()['name']) ?> anmelden
+        </a>
+        <div class="login-or">oder mit lokalem Konto</div>
         <?php endif; ?>
         <form method="post" action="login.php<?= $redirect !== BASE_URL.'/index.php' ? '?redirect='.urlencode($redirect) : '' ?>">
             <div class="form-group">
@@ -108,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </button>
                 </div>
             </div>
-            <button type="submit" class="btn btn-accent w-100" style="margin-top:8px;justify-content:center">
+            <button type="submit" class="btn <?= ssoEnabled() ? 'btn-secondary' : 'btn-accent' ?> w-100" style="margin-top:8px;justify-content:center">
                 Anmelden
             </button>
         </form>

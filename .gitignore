@@ -18,5 +18,5 @@ Thumbs.db
 *.bak
 *~
 
-config.php
+/config.php
 *.patch

@@ -1,0 +1,85 @@
+name: Docker image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Image bauen
+        run: docker build -t inventar:test .
+      - name: PHP-Syntax prüfen
+        run: docker run --rm --entrypoint sh inventar:test -c 'for f in *.php includes/*.php; do php84 -l "$f" || exit 1; done'
+      - name: Container mit MariaDB starten
+        run: |
+          docker network create t
+          docker run -d --name db --network t -e MARIADB_ROOT_PASSWORD=test -e MARIADB_DATABASE=inventar mariadb:11
+          docker run -d --name app --network t -p 8080:8080 -e DB_HOST=db -e DB_USER=root -e DB_PASS=test inventar:test
+          for i in $(seq 60); do
+            curl -fsS -o /dev/null http://localhost:8080/install.php && break
+            sleep 1
+          done
+      - name: Installation, Login und Sperren testen
+        run: |
+          B=http://localhost:8080
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          token() { grep -o 'name="csrf_token" value="[^"]*"' | head -1 | cut -d'"' -f4; }
+          T=$(curl -s -c c.txt $B/install.php | token)
+          curl -s -b c.txt -d "install=1&csrf_token=$T" $B/install.php | grep -q 'erfolgreich erstellt'
+          curl -s -c l.txt -o /dev/null $B/login.php
+          test "$(code -b l.txt -c l.txt -d 'username=admin&password=admin' $B/login.php)" = 302
+          test "$(code -b l.txt $B/geraete.php)" = 200
+          test "$(code $B/install.php)" = 302
+          test "$(code $B/includes/sso.php)" = 404
+          test "$(code $B/config.php)" = 404
+          test "$(code $B/assets/icons/apple-touch-icon.png)" = 200
+          docker exec app wget -q -O /dev/null http://127.0.0.1:8080/healthz
+          docker stats --no-stream app
+      - name: Logs
+        if: always()
+        run: docker logs app
+
+  image:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+      # Provenance und Build-Protokoll enthalten die E-Mail-Adresse der Person,
+      # die gepusht hat. Beides wäre öffentlich.
+      - uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          provenance: false
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

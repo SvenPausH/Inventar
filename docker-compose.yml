@@ -1,0 +1,25 @@
+services:
+  inventar:
+    image: ghcr.io/svenpaush/inventar:latest
+    container_name: inventar
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    volumes:
+      # Socket der vorhandenen MariaDB auf dem Host (kein Netzwerkzugriff nötig)
+      - /run/mysqld:/run/mysqld
+    environment:
+      # Öffentliche Adresse, nötig für SSO
+      PUBLIC_URL: "https://inventar.example.org"
+      DB_HOST: "localhost"
+      DB_NAME: "inventar"
+      DB_USER: "inventar_user"
+      DB_PASS: "${DB_PASS:?DB_PASS in .env setzen}"
+      ADMIN_MODE_PASSWORD: "${ADMIN_MODE_PASSWORD:-}"
+
+      # --- SSO mit EGroupware (optional, siehe README) ---
+      # OIDC_EGROUPWARE_URL: "https://egw.example.org/egroupware"
+      # OIDC_CLIENT_ID: "inventar"
+      # OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET}"
+      # OIDC_SCOPES: "openid,profile,email,groups"
+      # OIDC_ADMIN_GROUP: "Admins"

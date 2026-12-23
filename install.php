@@ -1,24 +1,40 @@
 <?php
 require_once __DIR__ . '/config.php';
 
-// e() ist in functions.php definiert – die aber db.php lädt (DB evtl. noch nicht da).
-// Deshalb hier lokale Kurzfassung:
-if (!function_exists('e')) {
-    function e(mixed $v): string {
-        return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
-    }
-}
+require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/sso.php';
 
 $dsn = sprintf('mysql:host=%s;port=%s;charset=%s', DB_HOST, DB_PORT, DB_CHARSET);
 try {
     $pdo = new PDO($dsn, DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 } catch (PDOException $e) {
-    die('<pre style="color:red">DB-Verbindung fehlgeschlagen: ' . htmlspecialchars($e->getMessage()) . '</pre>');
+    error_log('install: DB-Verbindung fehlgeschlagen: ' . $e->getMessage());
+    http_response_code(503);
+    die('DB-Verbindung fehlgeschlagen. Bitte Zugangsdaten in der Konfiguration prüfen; Details stehen im PHP-Fehlerlog.');
+}
+
+// Offen nur für die Erstinstallation. Sobald Benutzer existieren,
+// darf nur noch ein angemeldeter Administrator das Setup öffnen.
+$installed = true;
+try {
+    $installed = (int)$pdo->query('SELECT COUNT(*) FROM `' . DB_NAME . '`.`users`')->fetchColumn() > 0;
+} catch (PDOException $e) {
+    // 1049 = Datenbank fehlt, 1146 = Tabelle fehlt; alles andere: gesperrt lassen
+    if (in_array((int)($e->errorInfo[1] ?? 0), [1049, 1146], true)) $installed = false;
+}
+if ($installed) {
+    requireLogin();
+    if (!isUserAdmin()) {
+        http_response_code(403);
+        die('Kein Zugriff. Die Installation ist abgeschlossen; nur Administratoren dürfen das Setup öffnen.');
+    }
 }
 
 $errors = []; $success = [];
 
 if (isset($_POST['install'])) {
+    csrfCheck();
     try {
         $pdo->exec("CREATE DATABASE IF NOT EXISTS `" . DB_NAME . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
         $pdo->exec("USE `" . DB_NAME . "`");
@@ -82,6 +98,8 @@ if (isset($_POST['install'])) {
             `created_at`    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+        ensureSsoSchema($pdo);
+
         $success[] = 'Datenbank und Tabellen erfolgreich erstellt!';
     } catch (PDOException $e) {
         $errors[] = 'SQL-Fehler: ' . $e->getMessage();
@@ -94,6 +112,7 @@ if (isset($_POST['install'])) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Installation – <?= APP_NAME ?></title>
+<?php require __DIR__ . '/includes/icons.php'; ?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
@@ -117,7 +136,7 @@ if (isset($_POST['install'])) {
 <div class="detail-item"><div class="detail-label">Charset</div><div class="detail-value mono"><?= e(DB_CHARSET) ?></div></div>
 </div>
 <form method="post" action="install.php">
-<input type="hidden" name="csrf_token" value="setup">
+<?= csrfField() ?>
 <input type="hidden" name="install" value="1">
 <button type="submit" class="btn btn-accent btn-lg">Datenbank erstellen / aktualisieren</button>
 </form>

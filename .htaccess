@@ -6,12 +6,15 @@
     Header set Referrer-Policy "same-origin"
 </IfModule>
 
-# ── Installationsdatei nach Setup schützen ──
-# Zeile einkommentieren nach erfolgreicher Installation:
-# <Files "install.php">
-#     Order allow,deny
-#     Deny from all
-# </Files>
+# ── Interne Dateien nicht ausliefern ──
+# (.git, .env, Konfigurationsvorlagen, SQL, Doku, Docker-Dateien, Patches)
+<IfModule mod_alias.c>
+    RedirectMatch 404 "/\.(?!well-known(/|$))"
+    RedirectMatch 404 "/(docker/.*|Dockerfile|LICENSE|[^/]*\.(md|sql|ya?ml|patch|bak)|[^/]*config[^/]*\.php[^/]*)$"
+</IfModule>
+
+# install.php sperrt sich selbst, sobald Benutzer angelegt sind
+# (danach nur noch für angemeldete Administratoren).
 
 # ── Verzeichnis-Listing deaktivieren ──
 Options -Indexes
